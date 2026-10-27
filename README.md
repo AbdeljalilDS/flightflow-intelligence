@@ -171,7 +171,7 @@ Le script vérifie automatiquement la présence des 2 DataNodes HDFS, des 2 Work
 
 ## 👥 Équipe Projet & Contributions
 
-Projet réalisé dans le cadre des modules **Big Data Plateformes** & **Big Data Analytics** — Master / Cycle Ingénieur (Enseignante : **Pr. El Ghali Btihal**).
+Projet réalisé dans le cadre des modules **Big Data Plateformes** & **Big Data Analytics** —  Cycle Ingénieur (Enseignante : **Pr. El Ghali Btihal**).
 
 * **Étudiant 1** : Lead Data Platform & Streaming (Infrastructure Docker distribuée, HDFS, PostgreSQL Source WAL, Debezium CDC, Kafka, Spark Structured Streaming).
 * **Étudiant 2** : Lead Data Science & Analytics (Modélisation de retard FAA, Dataset BTS, Spark SQL, 3 modèles Spark ML, Tuning GBT, MLflow et Dashboard Streamlit).
