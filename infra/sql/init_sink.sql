@@ -1,39 +1,36 @@
--- ==============================================================================
--- FlightFlow Intelligence - PostgreSQL Sink (Restitution) Initialization
--- ==============================================================================
+-- FlightFlow Intelligence - Base SINK (restitution)
+-- Tables alimentees par Spark Structured Streaming (predictions) et Spark SQL (KPIs batch).
+-- Consommees par le dashboard Streamlit (Semaine 4).
 
--- Table for Real-time Streaming Predictions from Spark Structured Streaming
+-- ==================== PREDICTIONS STREAMING ====================
 CREATE TABLE IF NOT EXISTS public.flight_predictions (
-    flight_id VARCHAR(64) PRIMARY KEY,
-    airline VARCHAR(8) NOT NULL,
-    flight_number INTEGER NOT NULL,
-    origin_airport VARCHAR(8) NOT NULL,
-    destination_airport VARCHAR(8) NOT NULL,
-    scheduled_departure INTEGER NOT NULL,
-    distance FLOAT,
-    scheduled_time FLOAT,
-    actual_delay FLOAT,
-    predicted_is_delayed INTEGER NOT NULL,
-    delay_probability FLOAT NOT NULL,
-    risk_level VARCHAR(16) NOT NULL,
-    prediction_timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    flight_id             VARCHAR(64) PRIMARY KEY,
+    airline               VARCHAR(8),
+    origin_airport        VARCHAR(8),
+    destination_airport   VARCHAR(8),
+    scheduled_departure   INTEGER,
+    delay_probability     DOUBLE PRECISION,   -- proba estimee de retard (classe 1)
+    predicted_is_delayed  INTEGER,            -- 0 / 1
+    risk_level            VARCHAR(16),        -- 'LOW' / 'MEDIUM' / 'HIGH'
+    model_name            VARCHAR(64),
+    model_version         VARCHAR(32),
+    predicted_at          TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_pred_risk ON public.flight_predictions (risk_level);
-CREATE INDEX IF NOT EXISTS idx_pred_origin ON public.flight_predictions (origin_airport);
-CREATE INDEX IF NOT EXISTS idx_pred_timestamp ON public.flight_predictions (prediction_timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_pred_predicted_at ON public.flight_predictions (predicted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pred_risk         ON public.flight_predictions (risk_level);
 
--- Table for Historical Batch KPIs (Spark SQL outputs)
+-- ==================== KPIs BATCH (voie froide) ====================
 CREATE TABLE IF NOT EXISTS public.batch_kpis (
-    kpi_id SERIAL PRIMARY KEY,
-    kpi_name VARCHAR(64) NOT NULL,
-    dimension VARCHAR(64) NOT NULL,
-    dimension_value VARCHAR(64) NOT NULL,
-    total_flights BIGINT NOT NULL,
-    delayed_flights BIGINT NOT NULL,
-    delay_rate FLOAT NOT NULL,
-    avg_delay_minutes FLOAT NOT NULL,
-    computed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    kpi_date       DATE        NOT NULL,
+    dimension_type VARCHAR(32) NOT NULL,   -- 'airline' | 'origin' | 'hour_bucket' | 'global'
+    dimension_key  VARCHAR(64) NOT NULL,
+    total_flights  INTEGER,
+    delayed_count  INTEGER,
+    delay_rate     DOUBLE PRECISION,
+    avg_arrival_delay DOUBLE PRECISION,
+    created_at     TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (kpi_date, dimension_type, dimension_key)
 );
 
-CREATE INDEX IF NOT EXISTS idx_kpi_dimension ON public.batch_kpis (dimension, dimension_value);
+CREATE INDEX IF NOT EXISTS idx_kpi_dim ON public.batch_kpis (dimension_type, dimension_key);

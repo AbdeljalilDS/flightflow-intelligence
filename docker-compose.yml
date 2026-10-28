@@ -1,355 +1,333 @@
-version: '3.8'
-
-# ==============================================================================
-# FlightFlow Intelligence — Complete Big Data Distributed Cluster
-# Architecture: HDFS (1 NN + 2 DN, r=2), Spark 3.5 (1 Master + 2 Workers),
-# Ingestion CDC (PostgreSQL WAL + Debezium Connect + Kafka), MLflow & Restitution
-# ==============================================================================
-
-networks:
-  flightflow-network:
-    name: flightflow-network
-    driver: bridge
-
-volumes:
-  postgres_source_data:
-  postgres_sink_data:
-  zookeeper_data:
-  zookeeper_log:
-  kafka_data:
-  hdfs_namenode_data:
-  hdfs_datanode1_data:
-  hdfs_datanode2_data:
-  mlflow_data:
+# FlightFlow Intelligence - Cluster distribue 12 services (profil 5 GiB RAM)
+# Voie chaude : postgres-source -> Debezium -> Kafka -> Spark Streaming -> postgres-sink -> Streamlit
+# Voie froide : HDFS (namenode + 2 datanodes, replication=2) -> Spark SQL / Spark ML -> MLflow
 
 services:
-  # ----------------------------------------------------------------------------
-  # 1. INGESTION & CDC LAYER (PostgreSQL Source + Debezium + Kafka + Zookeeper)
-  # ----------------------------------------------------------------------------
 
+  # ==================== POSTGRES SOURCE (WAL logique pour Debezium) ====================
   postgres-source:
     image: postgres:15-alpine
     container_name: postgres-source
-    hostname: postgres-source
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_SOURCE_USER:-flight}
+      POSTGRES_PASSWORD: ${POSTGRES_SOURCE_PASSWORD:-flight}
+      POSTGRES_DB: ${POSTGRES_SOURCE_DB:-flightdb}
     command:
       - "postgres"
       - "-c"
       - "wal_level=logical"
       - "-c"
-      - "max_wal_senders=4"
+      - "max_wal_senders=10"
       - "-c"
-      - "max_replication_slots=4"
-    environment:
-      POSTGRES_USER: ${POSTGRES_SOURCE_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_SOURCE_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_SOURCE_DB:-flightdb}
+      - "max_replication_slots=10"
+      - "-c"
+      - "max_connections=200"
+      - "-c"
+      - "shared_buffers=64MB"
     ports:
-      - "${POSTGRES_SOURCE_PORT:-5432}:5432"
+      - "5435:5432"
     volumes:
       - postgres_source_data:/var/lib/postgresql/data
       - ./infra/sql/init_source.sql:/docker-entrypoint-initdb.d/init_source.sql:ro
-    networks:
-      - flightflow-network
-    deploy:
-      resources:
-        limits:
-          memory: 256M
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+    mem_limit: 200m
+    networks:
+      - flightflow-net
 
+  # ==================== ZOOKEEPER ====================
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
     container_name: zookeeper
-    hostname: zookeeper
+    restart: unless-stopped
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
-      KAFKA_JVM_PERFORMANCE_OPTS: "-Xmx128m -Xms128m"
+      KAFKA_HEAP_OPTS: "-Xmx128m -Xms64m"
     ports:
-      - "${ZOOKEEPER_PORT:-2181}:2181"
+      - "2181:2181"
     volumes:
       - zookeeper_data:/var/lib/zookeeper/data
-      - zookeeper_log:/var/lib/zookeeper/log
+    mem_limit: 200m
     networks:
-      - flightflow-network
-    deploy:
-      resources:
-        limits:
-          memory: 256M
-    healthcheck:
-      test: ["CMD-SHELL", "echo ruok | nc localhost 2181 || exit 0"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      - flightflow-net
 
+  # ==================== KAFKA BROKER ====================
   kafka:
     image: confluentinc/cp-kafka:7.5.0
     container_name: kafka
-    hostname: kafka
+    restart: unless-stopped
     depends_on:
       zookeeper:
-        condition: service_healthy
-    ports:
-      - "${KAFKA_PORT:-9092}:9092"
+        condition: service_started
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      KAFKA_JVM_PERFORMANCE_OPTS: "-Xmx512m -Xms256m"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_HEAP_OPTS: "-Xmx256m -Xms128m"
+    ports:
+      - "9092:9092"
     volumes:
       - kafka_data:/var/lib/kafka/data
-    networks:
-      - flightflow-network
-    deploy:
-      resources:
-        limits:
-          memory: 768M
     healthcheck:
-      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 || exit 0"]
-      interval: 10s
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 || exit 1"]
+      interval: 20s
       timeout: 10s
-      retries: 5
+      retries: 15
+    mem_limit: 512m
+    networks:
+      - flightflow-net
 
+  # ==================== DEBEZIUM CONNECT (CDC PostgreSQL) ====================
   debezium-connect:
     image: debezium/connect:2.4
     container_name: debezium-connect
-    hostname: debezium-connect
+    restart: unless-stopped
     depends_on:
       kafka:
         condition: service_healthy
       postgres-source:
         condition: service_healthy
-    ports:
-      - "${DEBEZIUM_PORT:-8083}:8083"
     environment:
       BOOTSTRAP_SERVERS: kafka:29092
-      GROUP_ID: 1
-      CONFIG_STORAGE_TOPIC: my_connect_configs
-      OFFSET_STORAGE_TOPIC: my_connect_offsets
-      STATUS_STORAGE_TOPIC: my_connect_statuses
-      CONFIG_STORAGE_REPLICATION_FACTOR: "1"
-      OFFSET_STORAGE_REPLICATION_FACTOR: "1"
-      STATUS_STORAGE_REPLICATION_FACTOR: "1"
+      GROUP_ID: flightflow-cdc
+      CONFIG_STORAGE_TOPIC: _connect_configs
+      OFFSET_STORAGE_TOPIC: _connect_offsets
+      STATUS_STORAGE_TOPIC: _connect_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
       KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
       VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
-      ENABLE_DEBEZIUM_SCRIPTING: "false"
-      JAVA_TOOL_OPTIONS: "-Xmx512m -Xms256m"
-    networks:
-      - flightflow-network
-    deploy:
-      resources:
-        limits:
-          memory: 768M
+      KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xmx256m -Xms128m"
+    ports:
+      - "8083:8083"
     healthcheck:
-      test: ["CMD-SHELL", "curl -s http://localhost:8083/connectors || exit 1"]
-      interval: 15s
+      test: ["CMD-SHELL", "curl -f http://localhost:8083/connectors || exit 1"]
+      interval: 20s
       timeout: 10s
-      retries: 5
+      retries: 20
+    mem_limit: 512m
+    networks:
+      - flightflow-net
 
-  # ----------------------------------------------------------------------------
-  # 2. STORAGE LAYER : HDFS CLUSTER (1 NameNode + 2 DataNodes, Replication = 2)
-  # ----------------------------------------------------------------------------
-
+  # ==================== HDFS NAMENODE ====================
   hdfs-namenode:
     image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
     container_name: hdfs-namenode
-    hostname: hdfs-namenode
-    ports:
-      - "${HDFS_NAMENODE_UI_PORT:-9870}:9870"
-      - "${HDFS_NAMENODE_IPC_PORT:-9000}:9000"
+    restart: unless-stopped
     environment:
-      - CLUSTER_NAME=flightflow_hdfs_cluster
-      - CORE_CONF_fs_defaultFS=hdfs://hdfs-namenode:9000
-      - HDFS_CONF_dfs_replication=2
-      - HDFS_CONF_dfs_permissions_enabled=false
-      - HADOOP_NAMENODE_OPTS=-Xmx512m
+      CLUSTER_NAME: flightflow
+      CORE_CONF_fs_defaultFS: hdfs://hdfs-namenode:9000
+      HDFS_CONF_dfs_replication: "2"
+      HDFS_CONF_dfs_namenode_datanode_registration_ip___hostname___check: "false"
+      HDFS_CONF_dfs_permissions_enabled: "false"
+      HDFS_CONF_dfs_webhdfs_enabled: "true"
+      HADOOP_HEAPSIZE: "256"
+      HADOOP_HEAPSIZE_MAX: "256"
+    ports:
+      - "9870:9870"
+      - "9000:9000"
     volumes:
       - hdfs_namenode_data:/hadoop/dfs/name
-    networks:
-      - flightflow-network
-    deploy:
-      resources:
-        limits:
-          memory: 768M
     healthcheck:
-      test: ["CMD-SHELL", "hdfs dfsadmin -safemode get || exit 0"]
-      interval: 15s
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/9870'"]
+      interval: 20s
       timeout: 10s
-      retries: 5
+      retries: 15
+    mem_limit: 384m
+    networks:
+      - flightflow-net
 
+  # ==================== HDFS DATANODE 1 ====================
   hdfs-datanode-1:
     image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
     container_name: hdfs-datanode-1
-    hostname: hdfs-datanode-1
+    restart: unless-stopped
     depends_on:
       - hdfs-namenode
-    ports:
-      - "${HDFS_DATANODE1_PORT:-9864}:9864"
     environment:
-      - CORE_CONF_fs_defaultFS=hdfs://hdfs-namenode:9000
-      - HDFS_CONF_dfs_replication=2
-      - HDFS_CONF_dfs_permissions_enabled=false
-      - HADOOP_DATANODE_OPTS=-Xmx384m
+      SERVICE_PRECONDITION: "hdfs-namenode:9870"
+      CLUSTER_NAME: flightflow
+      CORE_CONF_fs_defaultFS: hdfs://hdfs-namenode:9000
+      HDFS_CONF_dfs_replication: "2"
+      HDFS_CONF_dfs_namenode_datanode_registration_ip___hostname___check: "false"
+      HDFS_CONF_dfs_permissions_enabled: "false"
+      HDFS_CONF_dfs_datanode_use_datanode_hostname: "true"
+      HADOOP_HEAPSIZE: "128"
+      HADOOP_HEAPSIZE_MAX: "128"
+    ports:
+      - "9864:9864"
     volumes:
       - hdfs_datanode1_data:/hadoop/dfs/data
+    mem_limit: 256m
     networks:
-      - flightflow-network
-    deploy:
-      resources:
-        limits:
-          memory: 512M
+      - flightflow-net
 
+  # ==================== HDFS DATANODE 2 ====================
   hdfs-datanode-2:
     image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
     container_name: hdfs-datanode-2
-    hostname: hdfs-datanode-2
+    restart: unless-stopped
     depends_on:
       - hdfs-namenode
-    ports:
-      - "${HDFS_DATANODE2_PORT:-9865}:9864"
     environment:
-      - CORE_CONF_fs_defaultFS=hdfs://hdfs-namenode:9000
-      - HDFS_CONF_dfs_replication=2
-      - HDFS_CONF_dfs_permissions_enabled=false
-      - HADOOP_DATANODE_OPTS=-Xmx384m
+      SERVICE_PRECONDITION: "hdfs-namenode:9870"
+      CLUSTER_NAME: flightflow
+      CORE_CONF_fs_defaultFS: hdfs://hdfs-namenode:9000
+      HDFS_CONF_dfs_replication: "2"
+      HDFS_CONF_dfs_namenode_datanode_registration_ip___hostname___check: "false"
+      HDFS_CONF_dfs_permissions_enabled: "false"
+      HDFS_CONF_dfs_datanode_use_datanode_hostname: "true"
+      HADOOP_HEAPSIZE: "128"
+      HADOOP_HEAPSIZE_MAX: "128"
+    ports:
+      - "9865:9864"
     volumes:
       - hdfs_datanode2_data:/hadoop/dfs/data
+    mem_limit: 256m
     networks:
-      - flightflow-network
-    deploy:
-      resources:
-        limits:
-          memory: 512M
+      - flightflow-net
 
-  # ----------------------------------------------------------------------------
-  # 3. COMPUTE LAYER : SPARK 3.5 STANDALONE (1 Master + 2 Workers)
-  # ----------------------------------------------------------------------------
-
+  # ==================== SPARK MASTER (image Apache officielle) ====================
   spark-master:
-    image: bitnami/spark:3.5.0
+    image: apache/spark:3.5.0
     container_name: spark-master
-    hostname: spark-master
+    restart: unless-stopped
+    user: root
+    command: >
+      /opt/spark/bin/spark-class
+      org.apache.spark.deploy.master.Master
+      --host spark-master
+      --port 7077
+      --webui-port 8080
     environment:
-      - SPARK_MODE=master
-      - SPARK_RPC_AUTHENTICATION_ENABLED=no
-      - SPARK_RPC_ENCRYPTION_ENABLED=no
-      - SPARK_LOCAL_STORAGE_ENCRYPTION_ENABLED=no
-      - SPARK_SSL_ENABLED=no
-      - SPARK_DAEMON_MEMORY=512m
+      SPARK_NO_DAEMONIZE: "true"
     ports:
-      - "${SPARK_MASTER_UI_PORT:-8080}:8080"
-      - "${SPARK_MASTER_PORT:-7077}:7077"
+      - "8888:8080"
+      - "7077:7077"
+    mem_limit: 384m
     networks:
-      - flightflow-network
-    deploy:
-      resources:
-        limits:
-          memory: 768M
-    healthcheck:
-      test: ["CMD-SHELL", "curl -s http://localhost:8080 || exit 1"]
-      interval: 15s
-      timeout: 10s
-      retries: 5
+      - flightflow-net
 
+  # ==================== SPARK WORKER 1 ====================
   spark-worker-1:
-    image: bitnami/spark:3.5.0
+    image: apache/spark:3.5.0
     container_name: spark-worker-1
-    hostname: spark-worker-1
+    restart: unless-stopped
+    user: root
     depends_on:
       - spark-master
+    command: >
+      /opt/spark/bin/spark-class
+      org.apache.spark.deploy.worker.Worker
+      spark://spark-master:7077
+      --webui-port 8081
+      --cores 2
+      --memory 512m
     environment:
-      - SPARK_MODE=worker
-      - SPARK_MASTER_URL=spark://spark-master:7077
-      - SPARK_WORKER_MEMORY=1G
-      - SPARK_WORKER_CORES=2
-      - SPARK_DAEMON_MEMORY=384m
+      SPARK_NO_DAEMONIZE: "true"
     ports:
-      - "${SPARK_WORKER1_UI_PORT:-8081}:8081"
+      - "8081:8081"
+    mem_limit: 512m
     networks:
-      - flightflow-network
-    deploy:
-      resources:
-        limits:
-          memory: 1024M
+      - flightflow-net
 
+  # ==================== SPARK WORKER 2 ====================
   spark-worker-2:
-    image: bitnami/spark:3.5.0
+    image: apache/spark:3.5.0
     container_name: spark-worker-2
-    hostname: spark-worker-2
+    restart: unless-stopped
+    user: root
     depends_on:
       - spark-master
+    command: >
+      /opt/spark/bin/spark-class
+      org.apache.spark.deploy.worker.Worker
+      spark://spark-master:7077
+      --webui-port 8081
+      --cores 2
+      --memory 512m
     environment:
-      - SPARK_MODE=worker
-      - SPARK_MASTER_URL=spark://spark-master:7077
-      - SPARK_WORKER_MEMORY=1G
-      - SPARK_WORKER_CORES=2
-      - SPARK_DAEMON_MEMORY=384m
+      SPARK_NO_DAEMONIZE: "true"
     ports:
-      - "${SPARK_WORKER2_UI_PORT:-8082}:8081"
+      - "8082:8081"
+    mem_limit: 512m
     networks:
-      - flightflow-network
-    deploy:
-      resources:
-        limits:
-          memory: 1024M
+      - flightflow-net
 
-  # ----------------------------------------------------------------------------
-  # 4. MLOPS & SERVING LAYER (MLflow Tracking + PostgreSQL Sink Restitution)
-  # ----------------------------------------------------------------------------
-
+  # ==================== MLFLOW TRACKING ====================
   mlflow-server:
     image: ghcr.io/mlflow/mlflow:v2.10.2
     container_name: mlflow-server
-    hostname: mlflow-server
+    restart: unless-stopped
     command: >
       mlflow server
-      --backend-store-uri sqlite:////mlflow/mlflow.db
-      --default-artifact-root /mlflow/artifacts
       --host 0.0.0.0
       --port 5000
+      --workers 1
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts
     ports:
-      - "${MLFLOW_PORT:-5000}:5000"
+      - "5000:5000"
     volumes:
       - mlflow_data:/mlflow
+    mem_limit: 256m
     networks:
-      - flightflow-network
-    deploy:
-      resources:
-        limits:
-          memory: 384M
-    healthcheck:
-      test: ["CMD-SHELL", "curl -s http://localhost:5000 || exit 0"]
-      interval: 15s
-      timeout: 10s
-      retries: 5
+      - flightflow-net
 
+  # ==================== POSTGRES SINK (restitution) ====================
   postgres-sink:
     image: postgres:15-alpine
     container_name: postgres-sink
-    hostname: postgres-sink
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_SINK_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_SINK_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_SINK_DB:-flight_restitution}
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=64MB"
     ports:
-      - "${POSTGRES_SINK_PORT:-5433}:5432"
+      - "5433:5432"
     volumes:
       - postgres_sink_data:/var/lib/postgresql/data
       - ./infra/sql/init_sink.sql:/docker-entrypoint-initdb.d/init_sink.sql:ro
-    networks:
-      - flightflow-network
-    deploy:
-      resources:
-        limits:
-          memory: 256M
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+    mem_limit: 200m
+    networks:
+      - flightflow-net
+
+# ==================== RESEAU ET VOLUMES PERSISTANTS ====================
+networks:
+  flightflow-net:
+    driver: bridge
+
+volumes:
+  zookeeper_data:
+  kafka_data:
+  postgres_source_data:
+  postgres_sink_data:
+  hdfs_namenode_data:
+  hdfs_datanode1_data:
+  hdfs_datanode2_data:
+  mlflow_data:

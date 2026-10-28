@@ -31,7 +31,7 @@
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │ 1. INGESTION CDC TEMPS RÉEL (Voie Chaude)                                             │
 │    • Simulateur de départs (Python)                                                    │
-│    • PostgreSQL Source (Port 5432, wal_level=logical)                                  │
+│    • PostgreSQL Source (Port 5435, wal_level=logical)                                  │
 │    • Debezium Connect CDC (Port 8083, plugin pgoutput)                                 │
 │    • Apache Kafka Broker (Port 9092, Topic: flight_cdc.public.flight_departures)       │
 │    • Zookeeper (Port 2181)                                                             │
@@ -41,7 +41,7 @@
                                     ▼
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │ 2. TRAITEMENT STREAMING & INFERENCE (Spark Structured Streaming)                       │
-│    • Spark Master (Ports 8080 / 7077) + 2 Spark Workers (Ports 8081, 8082)             │
+│    • Spark Master (Ports 8888 / 7077) + 2 Spark Workers (Ports 8081, 8082)             │
 │    • Inférence micro-batch à haute fréquence (chargement du PipelineModel)             │
 │    • Gestion des Checkpoints dans HDFS (reprise automatique sur incident)              │
 │    • Écriture des scores et alertes dans PostgreSQL Sink (Port 5433)                   │
@@ -99,7 +99,7 @@ projet_bigdata/
 ## ⚡ Démarrage Rapide (Pas à Pas)
 
 ### 1. Prérequis
-* Docker Desktop installé avec **au moins 8 Go de RAM** alloués dans les paramètres Docker.
+* Docker Desktop installé avec **au moins 6 Go de RAM (profil low-memory)** alloués dans les paramètres Docker.
 * Python 3.9+ installé localement.
 
 ### 2. Démarrer l'infrastructure
@@ -161,7 +161,7 @@ Le script vérifie automatiquement la présence des 2 DataNodes HDFS, des 2 Work
 
 | Composant | Interface Web | Rôle |
 | :--- | :--- | :--- |
-| **Spark Master UI** | [http://localhost:8080](http://localhost:8080) | Monitoring du cluster Spark et des 2 Workers |
+| **Spark Master UI** | [http://localhost:8888](http://localhost:8888) | Monitoring du cluster Spark et des 2 Workers |
 | **HDFS NameNode UI** | [http://localhost:9870](http://localhost:9870) | Explorateur HDFS et état des 2 DataNodes ($r=2$) |
 | **Debezium REST API** | [http://localhost:8083/connectors](http://localhost:8083/connectors) | Statut des connecteurs CDC |
 | **MLflow Tracking** | [http://localhost:5000](http://localhost:5000) | Métriques, hyperparamètres et registre de modèles |

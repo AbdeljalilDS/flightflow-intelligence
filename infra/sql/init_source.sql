@@ -1,33 +1,33 @@
--- ==============================================================================
--- FlightFlow Intelligence - PostgreSQL Source Initialization Script
--- ==============================================================================
+-- FlightFlow Intelligence - Base SOURCE (voie chaude)
+-- Table des departs de vols, capturee par Debezium via le WAL logique.
+-- Le simulateur Python insere une ligne par vol ; Debezium publie chaque
+-- mutation dans Kafka (topic flight_cdc.public.flight_departures).
 
--- Create Flight Departures Table for CDC Ingestion
 CREATE TABLE IF NOT EXISTS public.flight_departures (
-    flight_id VARCHAR(64) PRIMARY KEY,
-    year INTEGER NOT NULL,
-    month INTEGER NOT NULL,
-    day INTEGER NOT NULL,
-    day_of_week INTEGER NOT NULL,
-    airline VARCHAR(8) NOT NULL,
-    flight_number INTEGER NOT NULL,
-    origin_airport VARCHAR(8) NOT NULL,
-    destination_airport VARCHAR(8) NOT NULL,
-    scheduled_departure INTEGER NOT NULL,
-    distance FLOAT NOT NULL,
-    scheduled_time FLOAT NOT NULL,
-    arrival_delay FLOAT,
-    is_delayed INTEGER,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    flight_id             VARCHAR(64) PRIMARY KEY,
+    year                  INTEGER     NOT NULL,
+    month                 INTEGER     NOT NULL,
+    day                   INTEGER     NOT NULL,
+    day_of_week           INTEGER     NOT NULL,
+    airline               VARCHAR(8)  NOT NULL,
+    flight_number         INTEGER     NOT NULL,
+    origin_airport        VARCHAR(8)  NOT NULL,
+    destination_airport   VARCHAR(8)  NOT NULL,
+    scheduled_departure   INTEGER     NOT NULL,   -- HHMM
+    distance              DOUBLE PRECISION NOT NULL,
+    scheduled_time        DOUBLE PRECISION NOT NULL, -- minutes
+    arrival_delay         DOUBLE PRECISION,
+    is_delayed            INTEGER,
+    created_at            TIMESTAMP   NOT NULL DEFAULT NOW()
 );
 
--- Index for real-time querying and ordering
-CREATE INDEX IF NOT EXISTS idx_flight_dep_time ON public.flight_departures (scheduled_departure);
-CREATE INDEX IF NOT EXISTS idx_flight_origin ON public.flight_departures (origin_airport);
-CREATE INDEX IF NOT EXISTS idx_flight_airline ON public.flight_departures (airline);
-
--- Set replica identity to DEFAULT or FULL (required for Debezium CDC)
+-- REPLICA IDENTITY FULL : Debezium recoit l'etat complet de la ligne (avant + apres)
 ALTER TABLE public.flight_departures REPLICA IDENTITY FULL;
 
--- Ensure logical replication permissions
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO postgres;
+-- Index utiles pour les verifications et les requetes de controle
+CREATE INDEX IF NOT EXISTS idx_flight_dep_created_at ON public.flight_departures (created_at);
+CREATE INDEX IF NOT EXISTS idx_flight_dep_route      ON public.flight_departures (origin_airport, destination_airport);
+
+-- Publication logique : tout le contenu de la table est publie
+DROP PUBLICATION IF EXISTS flightflow_pub;
+CREATE PUBLICATION flightflow_pub FOR TABLE public.flight_departures;
