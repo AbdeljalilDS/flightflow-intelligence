@@ -1,4 +1,4 @@
-# FlightFlow Intelligence ✈️
+# FlightFlow Intelligence 
 ### Plateforme Big Data de Prédiction en Temps Réel des Retards de Vols Aériens
 **Architecture Distribuée, Change Data Capture (CDC), HDFS, Spark ML & Inférence Streaming**
 
@@ -11,7 +11,7 @@
 
 ---
 
-## 📌 Présentation du Projet
+##  Présentation du Projet
 
 **FlightFlow Intelligence** est une plateforme Big Data industrielle de bout en bout conçue pour surveiller, ingérer et prédire en temps réel les retards critiques du trafic aérien commercial américain (**$\ge 15$ minutes**, standard FAA).
 
@@ -25,7 +25,7 @@
 
 ---
 
-## 🏗️ Topologie de l'Architecture Distribuée
+##  Topologie de l'Architecture Distribuée
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
@@ -66,7 +66,7 @@
 
 ---
 
-## 📂 Structure du Dépôt
+## Structure du Dépôt
 
 Le projet respecte rigoureusement la structure modulaire exigée par la fiche de cadrage :
 
@@ -91,12 +91,12 @@ projet_bigdata/
 ├── batch/                          # [Semaine 2 & 3] Ingestion HDFS, Spark SQL & Spark ML
 ├── streaming/                      # [Semaine 3 & 4] Job PySpark Structured Streaming
 ├── dashboard/                      # [Semaine 4] Application interactive Streamlit
-└── docs/                           # Rapports professionnels (LaTeX et Markdown)
+└── docs/                           # Rapports des rendus par semaine
 ```
 
 ---
 
-## ⚡ Démarrage Rapide (Pas à Pas)
+##  Démarrage Rapide (Pas à Pas)
 
 ### 1. Prérequis
 * Docker Desktop installé avec **au moins 6 Go de RAM (profil low-memory)** alloués dans les paramètres Docker.
@@ -157,7 +157,7 @@ Le script vérifie automatiquement la présence des 2 DataNodes HDFS, des 2 Work
 
 ---
 
-## 🌐 Interfaces Web des Services
+##  Interfaces Web des Services
 
 | Composant | Interface Web | Rôle |
 | :--- | :--- | :--- |
@@ -169,9 +169,9 @@ Le script vérifie automatiquement la présence des 2 DataNodes HDFS, des 2 Work
 
 ---
 
-## 👥 Équipe Projet & Contributions
+##  Équipe Projet & Contributions
 
-Projet réalisé dans le cadre des modules **Big Data Plateformes** & **Big Data Analytics** —  Cycle Ingénieur (Enseignante : **Pr. El Ghali Btihal**).
+Projet réalisé dans le cadre des modules **Big Data Plateformes** & **Big Data Analytics** .
 
-* **Étudiant 1** : Lead Data Platform & Streaming (Infrastructure Docker distribuée, HDFS, PostgreSQL Source WAL, Debezium CDC, Kafka, Spark Structured Streaming).
-* **Étudiant 2** : Lead Data Science & Analytics (Modélisation de retard FAA, Dataset BTS, Spark SQL, 3 modèles Spark ML, Tuning GBT, MLflow et Dashboard Streamlit).
+* **Brahim MEKKAOUI** : Lead Data Platform & Streaming (Infrastructure Docker distribuée, HDFS, PostgreSQL Source WAL, Debezium CDC, Kafka, Spark Structured Streaming).
+* **Abdeljalil IDALAHAJ** : Lead Data Science & Analytics (Modélisation de retard FAA, Dataset BTS, Spark SQL, 3 modèles Spark ML, Tuning GBT, MLflow et Dashboard Streamlit).
