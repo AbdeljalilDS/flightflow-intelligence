@@ -217,6 +217,8 @@ services:
       --webui-port 8080
     environment:
       SPARK_NO_DAEMONIZE: "true"
+    volumes:
+      - ./:/opt/spark/project
     ports:
       - "8888:8080"
       - "7077:7077"
@@ -241,6 +243,8 @@ services:
       --memory 512m
     environment:
       SPARK_NO_DAEMONIZE: "true"
+    volumes:
+      - ./:/opt/spark/project
     ports:
       - "8081:8081"
     mem_limit: 512m
@@ -264,6 +268,8 @@ services:
       --memory 512m
     environment:
       SPARK_NO_DAEMONIZE: "true"
+    volumes:
+      - ./:/opt/spark/project
     ports:
       - "8082:8081"
     mem_limit: 512m

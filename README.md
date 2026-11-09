@@ -1,4 +1,4 @@
-# FlightFlow Intelligence 
+# FlightFlow Intelligence ✈️
 ### Plateforme Big Data de Prédiction en Temps Réel des Retards de Vols Aériens
 **Architecture Distribuée, Change Data Capture (CDC), HDFS, Spark ML & Inférence Streaming**
 
@@ -11,7 +11,7 @@
 
 ---
 
-##  Présentation du Projet
+## 📌 Présentation du Projet
 
 **FlightFlow Intelligence** est une plateforme Big Data industrielle de bout en bout conçue pour surveiller, ingérer et prédire en temps réel les retards critiques du trafic aérien commercial américain (**$\ge 15$ minutes**, standard FAA).
 
@@ -19,13 +19,15 @@
 * **Ingestion Transactionnelle par CDC (Change Data Capture)** : Les programmations de vols sont insérées dans PostgreSQL Source ; **Debezium Connect** intercepte les mutations au niveau du journal binaire **WAL (`pgoutput`)** sans verrouiller les tables et les publie instantanément dans **Apache Kafka**.
 * **Stockage Distribué HDFS ($r=2$)** : Cluster de stockage résilient avec **1 NameNode et 2 DataNodes physiques** avec volumes persistants distincts.
 * **Moteur de Calcul Spark Standalone** : Cluster **1 Spark Master + 2 Spark Workers** dialoguant nativement avec HDFS.
+* **Archivage Voie Froide Parquet** : Format colonnaire Apache Parquet compressé en Snappy et partitionné par compagnie aérienne (`airline`), réduisant l'espace disque de 80% et accélérant les requêtes Spark SQL via predicate pushdown.
+* **Analyses Batch & Indicateurs de Ponctualité** : Calcul distribué de 5 dimensions analytiques Spark SQL et synchronisation directe dans la base de restitution PostgreSQL Sink (`public.batch_kpis`).
 * **Machine Learning & MLOps** : Comparaison de 3 modèles Spark ML (`LogisticRegression`, `RandomForest`, `GBTClassifier`), tuning par validation croisée (`CrossValidator`) et registre d'expériences sous **MLflow**.
 * **Inférence Streaming & Reprise sur Panne** : Spark Structured Streaming prédit en direct sur le topic Kafka avec gestion de `checkpointLocation` garantissant la tolérance aux pannes.
 * **Restitution Interactive** : Tableau de bord **Streamlit** affichant le panneau d'affichage aéroportuaire en direct et la cartographie des routes aériennes.
 
 ---
 
-##  Topologie de l'Architecture Distribuée
+## 🏗️ Topologie de l'Architecture Distribuée
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
@@ -60,13 +62,14 @@
 │    • HDFS NameNode (Ports 9870 / 9000) + 2 DataNodes physiques (dfs.replication = 2)   │
 │    • Archivage de 5+ millions de vols en format Apache Parquet partitionné             │
 │    • Analytics Spark SQL & Entraînement des 3 modèles Spark ML                         │
+│    • Persistance des KPIs dans PostgreSQL Sink (public.batch_kpis)                     │
 │    • Suivi des métriques et artefacts sous MLflow Tracking (Port 5000)                 │
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## Structure du Dépôt
+## 📂 Structure du Dépôt
 
 Le projet respecte rigoureusement la structure modulaire exigée par la fiche de cadrage :
 
@@ -75,7 +78,7 @@ projet_bigdata/
 ├── docker-compose.yml              # Définition des 12 services du cluster distribué
 ├── .env.example                    # Modèle de variables d'environnement
 ├── .gitignore                      # Règles d'exclusion Git
-├── Makefile                        # Commandes simplifiées Linux / macOS
+├── Makefile                        # Commandes d'automatisation Linux / macOS
 ├── run.ps1                         # Script de gestion PowerShell pour Windows
 ├── README.md                       # Guide complet de déploiement et d'exploitation
 ├── infra/
@@ -89,20 +92,24 @@ projet_bigdata/
 │   ├── flight_producer_simulator.py# Rejeu en direct des départs de vols dans PostgreSQL
 │   └── verify_kafka_stream.py      # Consommateur Kafka de validation avec console enrichie
 ├── batch/                          # [Semaine 2 & 3] Ingestion HDFS, Spark SQL & Spark ML
+│   ├── ingest_to_hdfs.py           # Ingestion CSV/Kafka vers HDFS en Parquet partitionné
+│   ├── spark_sql_analytics.py      # Calcul distribué des 5 KPIs Spark SQL & persistance Sink
+│   ├── verify_hdfs_parquet.py      # Script d'audit HDFS (fsck, blocs, réplication=2)
+│   └── demo_week2.py               # Orchestrateur du jalon intermédiaire complet
 ├── streaming/                      # [Semaine 3 & 4] Job PySpark Structured Streaming
 ├── dashboard/                      # [Semaine 4] Application interactive Streamlit
-└── docs/                           # Rapports des rendus par semaine
+└── docs/                           # Rapports des livrables (Word, PDF, LaTeX et Markdown)
 ```
 
 ---
 
-##  Démarrage Rapide (Pas à Pas)
+## ⚡ Guide d'Exécution Pas à Pas
 
 ### 1. Prérequis
-* Docker Desktop installé avec **au moins 6 Go de RAM (profil low-memory)** alloués dans les paramètres Docker.
+* Docker Desktop installé avec **au moins 6 Go de RAM** alloués dans les paramètres Docker.
 * Python 3.9+ installé localement.
 
-### 2. Démarrer l'infrastructure
+### 2. Démarrer l'infrastructure complète (12 conteneurs)
 ```bash
 # Avec le Makefile (Linux/macOS)
 make up
@@ -116,7 +123,7 @@ docker compose ps
 ```
 Tous les conteneurs doivent être à l'état `Up` ou `healthy`.
 
-### 3. Installer les dépendances Python d'ingestion
+### 3. Installer les dépendances Python
 ```bash
 pip install -r ingestion/requirements.txt
 ```
@@ -157,7 +164,54 @@ Le script vérifie automatiquement la présence des 2 DataNodes HDFS, des 2 Work
 
 ---
 
-##  Interfaces Web des Services
+## 🚀 Jalon Semaine 2 : Ingestion HDFS & Analyses Batch Spark SQL
+
+Le Jalon Semaine 2 valide l'intégration de la voie froide distribuée :
+
+### 8. Ingestion & Archivage dans HDFS en Format Parquet
+Le script charge les données, applique le typage strict et écrit les blocs dans HDFS au format **Apache Parquet compressé en Snappy**, partitionné par compagnie aérienne (`airline`) :
+```bash
+# Via Makefile
+make week2-ingest
+
+# OU via PowerShell
+.\run.ps1 week2-ingest
+```
+
+### 9. Audit de Conformité HDFS & Facteur de Réplication ($r=2$)
+Ce script exécute `hdfs fsck` et `hdfs dfsadmin -report` pour certifier que le cluster distribue bien les blocs sur **hdfs-datanode-1** et **hdfs-datanode-2** avec un facteur de réplication de 2 :
+```bash
+# Via Makefile
+make week2-verify-hdfs
+
+# OU via PowerShell
+.\run.ps1 week2-verify-hdfs
+```
+
+### 10. Analyses Batch Spark SQL & Sauvegarde des KPIs
+Exécute 5 requêtes analytiques distribuées pour extraire les connaissances sur les retards et synchronise les résultats dans la table `public.batch_kpis` de PostgreSQL Sink :
+```bash
+# Via Makefile
+make week2-analytics
+
+# OU via PowerShell
+.\run.ps1 week2-analytics
+```
+
+### 11. Démonstration Intermédiaire Complète (Jalon Semaine 2)
+Pour exécuter l'ensemble de la chaîne de bout en bout en une seule commande :
+```bash
+# Via Makefile
+make week2-demo
+
+# OU via PowerShell
+.\run.ps1 week2-demo
+```
+**Flux validé** : `PostgreSQL Source` $\rightarrow$ `Debezium CDC` $\rightarrow$ `Kafka` $\rightarrow$ `Spark Submit` $\rightarrow$ `HDFS Parquet (r=2)` $\rightarrow$ `Spark SQL Analytics` $\rightarrow$ `PostgreSQL Sink (public.batch_kpis)`.
+
+---
+
+## 🌐 Interfaces Web des Services
 
 | Composant | Interface Web | Rôle |
 | :--- | :--- | :--- |
@@ -169,9 +223,18 @@ Le script vérifie automatiquement la présence des 2 DataNodes HDFS, des 2 Work
 
 ---
 
-##  Équipe Projet & Contributions
+## 👥 Équipe Projet & Contributions
 
-Projet réalisé dans le cadre des modules **Big Data Plateformes** & **Big Data Analytics** .
+Projet réalisé dans le cadre des modules **Big Data Plateformes** & **Big Data Analytics** — Cycle Ingénieur (Enseignante : **Pr. El Ghali Btihal**).
 
-* **Brahim MEKKAOUI** : Lead Data Platform & Streaming (Infrastructure Docker distribuée, HDFS, PostgreSQL Source WAL, Debezium CDC, Kafka, Spark Structured Streaming).
-* **Abdeljalil IDALAHAJ** : Lead Data Science & Analytics (Modélisation de retard FAA, Dataset BTS, Spark SQL, 3 modèles Spark ML, Tuning GBT, MLflow et Dashboard Streamlit).
+* **Abdeljalil IDALAHAJ** :
+  * Responsable Architecture Distribuée & Ingestion Streaming
+  * Configuration Docker Compose (12 services), PostgreSQL Source WAL & connecteur Debezium CDC
+  * Implémentation du cluster Hadoop HDFS (1 NameNode, 2 DataNodes, $r=2$)
+  * Ingestion Parquet colonnaire et pipeline Kafka $\rightarrow$ HDFS
+* **Ibrahim (Brahim) MEKKAOUI** :
+  * Responsable Moteur de Calcul & Big Data Analytics
+  * Déploiement du cluster Apache Spark Standalone (1 Master + 2 Workers)
+  * Modélisation SQL & requêtes analytiques distribuées Spark SQL (5 KPIs)
+  * Persistance des indicateurs dans PostgreSQL Sink (`public.batch_kpis`)
+  * Conception du protocole de démonstration intermédiaire

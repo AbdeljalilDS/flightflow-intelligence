@@ -8,15 +8,19 @@ param(
 
 function Show-Help {
     Write-Host "FlightFlow Intelligence — Available PowerShell Commands:" -ForegroundColor Cyan
-    Write-Host "  .\run.ps1 up            Start all 12 containers in background"
-    Write-Host "  .\run.ps1 down          Stop and remove containers"
-    Write-Host "  .\run.ps1 status        Check status of containers"
-    Write-Host "  .\run.ps1 data          Download & generate BTS flight dataset"
-    Write-Host "  .\run.ps1 register-cdc  Register Debezium CDC Connector in Kafka Connect"
-    Write-Host "  .\run.ps1 simulate      Run live flight departures simulator to PostgreSQL"
-    Write-Host "  .\run.ps1 verify-stream Run Kafka consumer to verify CDC live stream"
-    Write-Host "  .\run.ps1 health        Run automated cluster audit and healthcheck"
-    Write-Host "  .\run.ps1 clean         Teardown containers and wipe volumes"
+    Write-Host "  .\run.ps1 up                 Start all 12 containers in background"
+    Write-Host "  .\run.ps1 down               Stop and remove containers"
+    Write-Host "  .\run.ps1 status             Check status of containers"
+    Write-Host "  .\run.ps1 data               Download & generate BTS flight dataset"
+    Write-Host "  .\run.ps1 register-cdc       Register Debezium CDC Connector in Kafka Connect"
+    Write-Host "  .\run.ps1 simulate           Run live flight departures simulator to PostgreSQL"
+    Write-Host "  .\run.ps1 verify-stream      Run Kafka consumer to verify CDC live stream"
+    Write-Host "  .\run.ps1 health             Run automated cluster audit and healthcheck"
+    Write-Host "  .\run.ps1 week2-ingest       Archive data into HDFS in Snappy Parquet format"
+    Write-Host "  .\run.ps1 week2-analytics    Run Spark SQL batch analytics & save KPIs to Sink"
+    Write-Host "  .\run.ps1 week2-verify-hdfs  Audit HDFS Parquet storage & replication factor = 2"
+    Write-Host "  .\run.ps1 week2-demo         Run full intermediate milestone end-to-end demo"
+    Write-Host "  .\run.ps1 clean              Teardown containers and wipe volumes"
 }
 
 switch ($Command.ToLower()) {
@@ -53,6 +57,27 @@ switch ($Command.ToLower()) {
     }
     "health" {
         python infra/healthcheck.py
+    }
+    "week2-ingest" {
+        Write-Host "Ingesting dataset into HDFS Parquet..." -ForegroundColor Cyan
+        docker exec spark-master /opt/spark/bin/spark-submit `
+            --master spark://spark-master:7077 `
+            --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
+            /opt/spark/project/batch/ingest_to_hdfs.py --source csv
+    }
+    "week2-analytics" {
+        Write-Host "Running Spark SQL Batch Analytics..." -ForegroundColor Cyan
+        docker exec spark-master /opt/spark/bin/spark-submit `
+            --master spark://spark-master:7077 `
+            /opt/spark/project/batch/spark_sql_analytics.py
+    }
+    "week2-verify-hdfs" {
+        Write-Host "Auditing HDFS Parquet and Replication Factor = 2..." -ForegroundColor Cyan
+        python batch/verify_hdfs_parquet.py
+    }
+    "week2-demo" {
+        Write-Host "Executing Complete Week 2 Intermediate Demonstration..." -ForegroundColor Green
+        python batch/demo_week2.py
     }
     "clean" {
         Write-Host "Cleaning up containers and volumes..." -ForegroundColor Red
