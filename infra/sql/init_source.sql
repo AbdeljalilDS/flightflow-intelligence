@@ -3,6 +3,15 @@
 -- Le simulateur Python insere une ligne par vol ; Debezium publie chaque
 -- mutation dans Kafka (topic flight_cdc.public.flight_departures).
 
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'flight') THEN
+        CREATE ROLE flight WITH LOGIN PASSWORD 'flight' SUPERUSER REPLICATION;
+    END IF;
+END
+$$;
+GRANT ALL PRIVILEGES ON DATABASE flightdb TO flight;
+
 CREATE TABLE IF NOT EXISTS public.flight_departures (
     flight_id             VARCHAR(64) PRIMARY KEY,
     year                  INTEGER     NOT NULL,
