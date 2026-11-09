@@ -1,5 +1,5 @@
 # ==============================================================================
-# FlightFlow Intelligence — PowerShell Management Script for Windows
+# FlightFlow Intelligence - PowerShell Management Script for Windows
 # ==============================================================================
 param(
     [Parameter(Position=0)]
@@ -7,18 +7,18 @@ param(
 )
 
 function Show-Help {
-    Write-Host "FlightFlow Intelligence — Available PowerShell Commands:" -ForegroundColor Cyan
+    Write-Host "FlightFlow Intelligence - Available PowerShell Commands:" -ForegroundColor Cyan
     Write-Host "  .\run.ps1 up                 Start all 12 containers in background"
     Write-Host "  .\run.ps1 down               Stop and remove containers"
     Write-Host "  .\run.ps1 status             Check status of containers"
-    Write-Host "  .\run.ps1 data               Download & generate BTS flight dataset"
+    Write-Host "  .\run.ps1 data               Download and generate BTS flight dataset"
     Write-Host "  .\run.ps1 register-cdc       Register Debezium CDC Connector in Kafka Connect"
     Write-Host "  .\run.ps1 simulate           Run live flight departures simulator to PostgreSQL"
     Write-Host "  .\run.ps1 verify-stream      Run Kafka consumer to verify CDC live stream"
     Write-Host "  .\run.ps1 health             Run automated cluster audit and healthcheck"
     Write-Host "  .\run.ps1 week2-ingest       Archive data into HDFS in Snappy Parquet format"
-    Write-Host "  .\run.ps1 week2-analytics    Run Spark SQL batch analytics & save KPIs to Sink"
-    Write-Host "  .\run.ps1 week2-verify-hdfs  Audit HDFS Parquet storage & replication factor = 2"
+    Write-Host "  .\run.ps1 week2-analytics    Run Spark SQL batch analytics and save KPIs to Sink"
+    Write-Host "  .\run.ps1 week2-verify-hdfs  Audit HDFS Parquet storage and replication factor = 2"
     Write-Host "  .\run.ps1 week2-demo         Run full intermediate milestone end-to-end demo"
     Write-Host "  .\run.ps1 clean              Teardown containers and wipe volumes"
 }
@@ -37,7 +37,7 @@ switch ($Command.ToLower()) {
         docker compose ps
     }
     "data" {
-        Write-Host "Acquiring & preparing BTS Flight dataset..." -ForegroundColor Cyan
+        Write-Host "Acquiring and preparing BTS Flight dataset..." -ForegroundColor Cyan
         python ingestion/download_flights_data.py --batch-size 100000 --stream-size 5000
     }
     "register-cdc" {
@@ -60,16 +60,11 @@ switch ($Command.ToLower()) {
     }
     "week2-ingest" {
         Write-Host "Ingesting dataset into HDFS Parquet..." -ForegroundColor Cyan
-        docker exec spark-master /opt/spark/bin/spark-submit `
-            --master spark://spark-master:7077 `
-            --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
-            /opt/spark/project/batch/ingest_to_hdfs.py --source csv
+        docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 /opt/spark/project/batch/ingest_to_hdfs.py --source csv
     }
     "week2-analytics" {
         Write-Host "Running Spark SQL Batch Analytics..." -ForegroundColor Cyan
-        docker exec spark-master /opt/spark/bin/spark-submit `
-            --master spark://spark-master:7077 `
-            /opt/spark/project/batch/spark_sql_analytics.py
+        docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/spark/project/batch/spark_sql_analytics.py
     }
     "week2-verify-hdfs" {
         Write-Host "Auditing HDFS Parquet and Replication Factor = 2..." -ForegroundColor Cyan
