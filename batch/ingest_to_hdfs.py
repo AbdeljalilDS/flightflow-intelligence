@@ -1,6 +1,6 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """
-FlightFlow Intelligence — Ingestion & Archivage Voie Froide dans HDFS (Format Parquet)
+FlightFlow Intelligence â€” Ingestion & Archivage Voie Froide dans HDFS (Format Parquet)
 Consomme les donnees depuis Kafka (CDC Debezium) ou le corpus historique CSV,
 les nettoie et les archive dans HDFS sous format Apache Parquet partitionne (snappy).
 
@@ -56,6 +56,7 @@ def create_spark_session(master_url="spark://spark-master:7077", app_name="Fligh
     
     # Configuration Hadoop fs.defaultFS si disponible
     builder = builder.config("spark.hadoop.fs.defaultFS", "hdfs://hdfs-namenode:9000")
+    builder = builder.config("spark.hadoop.dfs.replication", "2")
     
     return builder.getOrCreate()
 
@@ -108,7 +109,7 @@ def ingest_from_kafka(spark, kafka_bootstrap, topic, hdfs_target_path):
     
     raw_json = kafka_df.selectExpr("CAST(value AS STRING) as json_str")
     after_json = raw_json.select(
-        get_json_object(col("json_str"), "$.payload.after").alias("after_str")
+        get_json_object(col("json_str"), "$").alias("after_str")
     ).filter(col("after_str").isNotNull())
     
     parsed_df = after_json.select(
@@ -133,7 +134,7 @@ def ingest_from_kafka(spark, kafka_bootstrap, topic, hdfs_target_path):
     return count
 
 def main():
-    parser = argparse.ArgumentParser(description="FlightFlow Intelligence — Ingestion vers HDFS Parquet")
+    parser = argparse.ArgumentParser(description="FlightFlow Intelligence â€” Ingestion vers HDFS Parquet")
     parser.add_argument("--source", choices=["csv", "kafka"], default="csv", help="Source d'ingestion (csv historique ou stream kafka)")
     parser.add_argument("--csv-path", default="/opt/spark/project/data/raw/flights_historical.csv", help="Chemin du CSV historique")
     parser.add_argument("--local-fallback-csv", default="data/raw/flights_historical.csv", help="Chemin local si hors docker")
@@ -144,7 +145,7 @@ def main():
     args = parser.parse_args()
 
     print("=" * 75)
-    print("FlightFlow Intelligence — Ingestion & Archivage HDFS (Semaine 2)")
+    print("FlightFlow Intelligence â€” Ingestion & Archivage HDFS (Semaine 2)")
     print("=" * 75)
     
     # Verification chemin CSV
@@ -161,7 +162,7 @@ def main():
 
     try:
         if args.source == "csv":
-            ingest_from_csv(spark, csv_file, args.hdfs_path)
+            ingest_from_csv(spark, csv_file if csv_file.startswith("file://") else "file://" + csv_file, args.hdfs_path)
         else:
             ingest_from_kafka(spark, args.kafka_servers, args.topic, args.hdfs_path)
     finally:
