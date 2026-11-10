@@ -1,10 +1,9 @@
-# FlightFlow Intelligence - Ingestion (voie chaude)
-# Python 3.14 - versions recentes obligatoires pour avoir des wheels precompiles.
+# FlightFlow Intelligence - Dependances Python (ingestion voie chaude)
+# Python 3.11+ recommande (3.12 stable en 2024-2025)
 
 psycopg[binary]>=3.2.3
 confluent-kafka>=2.6.1
 pandas>=2.2.3
 numpy>=2.1.3
-Faker>=33.0.0
 requests>=2.32.3
 python-dotenv>=1.0.1
