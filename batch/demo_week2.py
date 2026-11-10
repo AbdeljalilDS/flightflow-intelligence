@@ -54,6 +54,9 @@ def main():
         "Ingestion & Archivage dans HDFS (Format Parquet Snappy, r=2)",
         "docker exec spark-master /opt/spark/bin/spark-submit "
         "--master spark://spark-master:7077 "
+        "--driver-memory 512m "
+        "--executor-memory 512m "
+        "--conf spark.sql.shuffle.partitions=4 "
         "--conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 "
         "/opt/spark/project/batch/ingest_to_hdfs.py --source csv"
     )
@@ -71,6 +74,9 @@ def main():
         "Calcul des Indicateurs de Ponctualite & Retards sous Spark SQL",
         "docker exec spark-master /opt/spark/bin/spark-submit "
         "--master spark://spark-master:7077 "
+        "--driver-memory 512m "
+        "--executor-memory 512m "
+        "--conf spark.sql.shuffle.partitions=4 "
         "/opt/spark/project/batch/spark_sql_analytics.py"
     )
 

@@ -86,7 +86,7 @@ services:
       interval: 20s
       timeout: 10s
       retries: 15
-    mem_limit: 512m
+    mem_limit: 768m
     networks:
       - flightflow-net
 
@@ -121,7 +121,7 @@ services:
       interval: 20s
       timeout: 10s
       retries: 20
-    mem_limit: 512m
+    mem_limit: 768m
     networks:
       - flightflow-net
 
@@ -149,7 +149,7 @@ services:
       interval: 20s
       timeout: 10s
       retries: 15
-    mem_limit: 384m
+    mem_limit: 1024m
     networks:
       - flightflow-net
 
@@ -222,7 +222,7 @@ services:
     ports:
       - "8888:8080"
       - "7077:7077"
-    mem_limit: 384m
+    mem_limit: 1024m
     networks:
       - flightflow-net
 
@@ -247,7 +247,7 @@ services:
       - ./:/opt/spark/project
     ports:
       - "8081:8081"
-    mem_limit: 512m
+    mem_limit: 768m
     networks:
       - flightflow-net
 
@@ -272,7 +272,7 @@ services:
       - ./:/opt/spark/project
     ports:
       - "8082:8081"
-    mem_limit: 512m
+    mem_limit: 768m
     networks:
       - flightflow-net
 

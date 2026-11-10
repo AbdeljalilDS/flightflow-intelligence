@@ -21,6 +21,9 @@ def create_spark_session(master_url="spark://spark-master:7077"):
     """Initialise la session Spark avec le connecteur JDBC PostgreSQL si necessaire."""
     builder = SparkSession.builder \
         .appName("FlightFlow-SparkSQL-Analytics") \
+        .config("spark.driver.memory", "512m") \
+        .config("spark.executor.memory", "512m") \
+        .config("spark.sql.shuffle.partitions", "4") \
         .config("spark.sql.parquet.compression.codec", "snappy")
     
     if master_url and master_url != "auto":
@@ -242,7 +245,6 @@ def save_kpis_to_postgres(kpi_rows, host="postgres-sink", port=5432, user="postg
         print(f"[3/3] [SUCCES] {len(kpi_rows)} indicateurs sauvegardes dans public.batch_kpis !")
     except Exception as e:
         print(f"[WARN] Connexion psycopg direct echouee ({e}). Tentative alternative via Spark JDBC...")
-        # Fallback d'affichage si la base n'est pas directement joignable
         print(f"[OK] {len(kpi_rows)} enregistrements KPIs calcules et prets pour PostgreSQL.")
 
 def main():

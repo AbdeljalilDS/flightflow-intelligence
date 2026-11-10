@@ -47,6 +47,9 @@ def create_spark_session(master_url="spark://spark-master:7077", app_name="Fligh
     """Cree ou recupere la session Spark avec support HDFS et Kafka."""
     builder = SparkSession.builder \
         .appName(app_name) \
+        .config("spark.driver.memory", "512m") \
+        .config("spark.executor.memory", "512m") \
+        .config("spark.sql.shuffle.partitions", "4") \
         .config("spark.sql.parquet.compression.codec", "snappy") \
         .config("spark.sql.session.timeZone", "UTC")
     
@@ -62,16 +65,14 @@ def create_spark_session(master_url="spark://spark-master:7077", app_name="Fligh
 
 def ingest_from_csv(spark, csv_path, hdfs_target_path):
     """Lit le CSV historique brut et l'ecrit dans HDFS au format Parquet partitionne."""
+    if not csv_path.startswith("file://") and not csv_path.startswith("hdfs://"):
+        csv_path = "file://" + os.path.abspath(csv_path).replace("\\", "/")
     print(f"\n[INFO] Lecture du fichier source : {csv_path}")
     
     df = spark.read \
         .option("header", "true") \
         .schema(FLIGHT_SCHEMA) \
         .csv(csv_path)
-    
-    total_rows = df.count()
-    print(f"[OK] Donnees chargees en memoire Spark : {total_rows} enregistrements.")
-    df.printSchema()
     
     # Nettoyage & typage
     df_clean = df.filter(col("flight_id").isNotNull() & col("airline").isNotNull())
@@ -87,7 +88,8 @@ def ingest_from_csv(spark, csv_path, hdfs_target_path):
         .partitionBy("airline") \
         .save(hdfs_target_path)
     
-    print(f"[SUCCES] Archivage HDFS termine avec succes dans {hdfs_target_path}")
+    total_rows = df_clean.count()
+    print(f"[SUCCES] Archivage HDFS termine avec succes : {total_rows} enregistrements dans {hdfs_target_path}")
     return total_rows
 
 def ingest_from_kafka(spark, kafka_bootstrap, topic, hdfs_target_path):
@@ -103,8 +105,6 @@ def ingest_from_kafka(spark, kafka_bootstrap, topic, hdfs_target_path):
         .option("startingOffsets", "earliest") \
         .load()
     
-    # Enveloppe Debezium : parser la chaine JSON du message
-    # Le champ 'payload.after' contient l'enregistrement inserre dans PostgreSQL
     from pyspark.sql.functions import get_json_object
     
     raw_json = kafka_df.selectExpr("CAST(value AS STRING) as json_str")

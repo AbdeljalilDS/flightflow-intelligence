@@ -60,11 +60,11 @@ switch ($Command.ToLower()) {
     }
     "week2-ingest" {
         Write-Host "Ingesting dataset into HDFS Parquet..." -ForegroundColor Cyan
-        docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 /opt/spark/project/batch/ingest_to_hdfs.py --source csv
+        docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 --driver-memory 512m --executor-memory 512m --conf spark.sql.shuffle.partitions=4 --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 /opt/spark/project/batch/ingest_to_hdfs.py --source csv
     }
     "week2-analytics" {
         Write-Host "Running Spark SQL Batch Analytics..." -ForegroundColor Cyan
-        docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/spark/project/batch/spark_sql_analytics.py
+        docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 --driver-memory 512m --executor-memory 512m --conf spark.sql.shuffle.partitions=4 /opt/spark/project/batch/spark_sql_analytics.py
     }
     "week2-verify-hdfs" {
         Write-Host "Auditing HDFS Parquet and Replication Factor = 2..." -ForegroundColor Cyan
