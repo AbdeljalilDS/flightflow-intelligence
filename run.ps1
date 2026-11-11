@@ -8,23 +8,25 @@ param(
 
 function Show-Help {
     Write-Host "FlightFlow Intelligence - Available PowerShell Commands:" -ForegroundColor Cyan
-    Write-Host "  .\run.ps1 up                 Start all 12 containers in background"
-    Write-Host "  .\run.ps1 down               Stop and remove containers"
-    Write-Host "  .\run.ps1 status             Check status of containers"
-    Write-Host "  .\run.ps1 data               Download and generate BTS flight dataset"
-    Write-Host "  .\run.ps1 register-cdc       Register Debezium CDC Connector in Kafka Connect"
-    Write-Host "  .\run.ps1 simulate           Run live flight departures simulator to PostgreSQL"
-    Write-Host "  .\run.ps1 verify-stream      Run Kafka consumer to verify CDC live stream"
-    Write-Host "  .\run.ps1 health             Run automated cluster audit and healthcheck"
-    Write-Host "  .\run.ps1 week2-ingest       Archive data into HDFS in Snappy Parquet format"
-    Write-Host "  .\run.ps1 week2-analytics    Run Spark SQL batch analytics and save KPIs to Sink"
-    Write-Host "  .\run.ps1 week2-verify-hdfs  Audit HDFS Parquet storage and replication factor = 2"
-    Write-Host "  .\run.ps1 week2-demo         Run full intermediate milestone end-to-end demo"
-    Write-Host "  .\run.ps1 week3-eda          Run EDA + ML Benchmark + SHAP XAI analysis (Python)"
-    Write-Host "  .\run.ps1 week3-train        Train Spark ML models (LR + RF + GBT) with MLflow"
-    Write-Host "  .\run.ps1 week3-stream       Start Spark Structured Streaming: Kafka -> Postgres"
-    Write-Host "  .\run.ps1 week3-demo         Run full Week 3 end-to-end milestone demo"
-    Write-Host "  .\run.ps1 clean              Teardown containers and wipe volumes"
+    Write-Host "  .\run.ps1 up                  Start all 12 containers in background"
+    Write-Host "  .\run.ps1 down                Stop and remove containers"
+    Write-Host "  .\run.ps1 status              Check status of containers"
+    Write-Host "  .\run.ps1 data                Download and generate BTS flight dataset"
+    Write-Host "  .\run.ps1 register-cdc        Register Debezium CDC Connector in Kafka Connect"
+    Write-Host "  .\run.ps1 simulate            Run live flight departures simulator to PostgreSQL"
+    Write-Host "  .\run.ps1 verify-stream       Run Kafka consumer to verify CDC live stream"
+    Write-Host "  .\run.ps1 health              Run automated cluster audit and healthcheck"
+    Write-Host "  .\run.ps1 week2-ingest        Archive data into HDFS in Snappy Parquet format"
+    Write-Host "  .\run.ps1 week2-analytics     Run Spark SQL batch analytics and save KPIs to Sink"
+    Write-Host "  .\run.ps1 week2-verify-hdfs   Audit HDFS Parquet storage and replication factor = 2"
+    Write-Host "  .\run.ps1 week2-demo          Run full intermediate milestone end-to-end demo"
+    Write-Host "  --- SEMAINE 3 ---" -ForegroundColor Yellow
+    Write-Host "  .\run.ps1 week3-eda           Run EDA + ML Benchmark + SHAP XAI analysis (Python)"
+    Write-Host "  .\run.ps1 week3-train         Spark ML LR+RF+GBT + CrossValidator + MLflow [NOTE FINALE]"
+    Write-Host "  .\run.ps1 week3-train-fast    Spark ML sans CrossValidator (demo rapide)"
+    Write-Host "  .\run.ps1 week3-stream        Start Spark Structured Streaming: Kafka -> Postgres"
+    Write-Host "  .\run.ps1 week3-demo          Run full Week 3 end-to-end milestone demo"
+    Write-Host "  .\run.ps1 clean               Teardown containers and wipe volumes"
 }
 
 switch ($Command.ToLower()) {
@@ -64,11 +66,20 @@ switch ($Command.ToLower()) {
     }
     "week2-ingest" {
         Write-Host "Ingesting dataset into HDFS Parquet..." -ForegroundColor Cyan
-        docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 --driver-memory 512m --executor-memory 512m --conf spark.sql.shuffle.partitions=4 --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 /opt/spark/project/batch/ingest_to_hdfs.py --source csv
+        docker exec spark-master /opt/spark/bin/spark-submit `
+            --master spark://spark-master:7077 `
+            --driver-memory 512m --executor-memory 512m `
+            --conf spark.sql.shuffle.partitions=4 `
+            --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
+            /opt/spark/project/batch/ingest_to_hdfs.py --source csv
     }
     "week2-analytics" {
         Write-Host "Running Spark SQL Batch Analytics..." -ForegroundColor Cyan
-        docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 --driver-memory 512m --executor-memory 512m --conf spark.sql.shuffle.partitions=4 /opt/spark/project/batch/spark_sql_analytics.py
+        docker exec spark-master /opt/spark/bin/spark-submit `
+            --master spark://spark-master:7077 `
+            --driver-memory 512m --executor-memory 512m `
+            --conf spark.sql.shuffle.partitions=4 `
+            /opt/spark/project/batch/spark_sql_analytics.py
     }
     "week2-verify-hdfs" {
         Write-Host "Auditing HDFS Parquet and Replication Factor = 2..." -ForegroundColor Cyan
@@ -78,9 +89,11 @@ switch ($Command.ToLower()) {
         Write-Host "Executing Complete Week 2 Intermediate Demonstration..." -ForegroundColor Green
         python batch/demo_week2.py
     }
+
     # ==========================================================================
-    # WEEK 3 — ML Pipeline + XAI + Streaming
+    # SEMAINE 3 — ML Pipeline + XAI + Streaming
     # ==========================================================================
+
     "week3-eda" {
         Write-Host "Running EDA + ML Benchmark + SHAP XAI Analysis..." -ForegroundColor Cyan
         python batch/eda_ml_analysis.py `
@@ -90,16 +103,33 @@ switch ($Command.ToLower()) {
             --shap-samples 2000
     }
     "week3-train" {
-        Write-Host "Submitting Spark ML Training Job (LR + RF + GBT) with MLflow..." -ForegroundColor Cyan
+        # Entraînement COMPLET avec CrossValidator (Exigence 6 — pour la notation finale)
+        Write-Host "Spark ML Training : LR + RF + GBT + CrossValidator + MLflow + HDFS [NOTE FINALE]" -ForegroundColor Green
+        docker exec spark-master /opt/spark/bin/spark-submit `
+            --master spark://spark-master:7077 `
+            --driver-memory 1g `
+            --executor-memory 1g `
+            --conf spark.sql.shuffle.partitions=8 `
+            --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
+            /opt/spark/project/batch/train_spark_ml.py `
+            --hdfs-path hdfs://hdfs-namenode:9000/flightflow/parquet `
+            --hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow `
+            --mlflow-uri http://mlflow-server:5000 `
+            --cv-folds 3
+    }
+    "week3-train-fast" {
+        # Entraînement RAPIDE sans CrossValidator (demo uniquement)
+        Write-Host "Spark ML Training (mode DEMO - sans CrossValidator)..." -ForegroundColor Yellow
+        Write-Host "ATTENTION : utiliser week3-train pour la notation finale." -ForegroundColor Red
         docker exec spark-master /opt/spark/bin/spark-submit `
             --master spark://spark-master:7077 `
             --driver-memory 1g `
             --executor-memory 1g `
             --conf spark.sql.shuffle.partitions=4 `
             --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
-            --packages org.mlflow:mlflow-spark_2.12:2.9.2 `
             /opt/spark/project/batch/train_spark_ml.py `
             --hdfs-path hdfs://hdfs-namenode:9000/flightflow/parquet `
+            --hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow `
             --mlflow-uri http://mlflow-server:5000 `
             --skip-cv
     }
@@ -110,7 +140,7 @@ switch ($Command.ToLower()) {
             --driver-memory 512m `
             --executor-memory 512m `
             --conf spark.sql.shuffle.partitions=2 `
-            --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.mlflow:mlflow-spark_2.12:2.9.2,org.postgresql:postgresql:42.7.3 `
+            --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.7.3 `
             /opt/spark/project/streaming/predict_streaming.py `
             --mlflow-uri http://mlflow-server:5000 `
             --kafka-brokers kafka:9092 `

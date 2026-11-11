@@ -4,28 +4,30 @@
 
 .PHONY: help up down status logs clean data register-cdc simulate verify-stream health \
         week2-ingest week2-analytics week2-verify-hdfs week2-demo \
-        week3-eda week3-train week3-stream week3-demo
+        week3-eda week3-train week3-train-fast week3-stream week3-demo
 
 help:
 	@echo "FlightFlow Intelligence — Available Commands:"
-	@echo "  make up               Start the entire 12-container cluster in background"
-	@echo "  make down             Stop and teardown containers"
-	@echo "  make status           Show running container status"
-	@echo "  make logs             Follow all docker logs"
-	@echo "  make data             Download and generate BTS flight dataset"
-	@echo "  make register-cdc     Register Debezium PostgreSQL CDC connector via REST API"
-	@echo "  make simulate         Run live flight departures simulator to PostgreSQL"
-	@echo "  make verify-stream    Run Kafka consumer to verify CDC live stream"
-	@echo "  make health           Run automated cluster audit and healthcheck"
-	@echo "  make week2-ingest     Ingest CSV/Kafka into HDFS in Snappy Parquet format"
-	@echo "  make week2-analytics  Run Spark SQL batch analytics & save KPIs to Postgres Sink"
-	@echo "  make week2-verify-hdfs Audit HDFS Parquet storage and replication factor = 2"
-	@echo "  make week2-demo       Run full intermediate milestone end-to-end demo"
-	@echo "  make week3-eda        Run full EDA + ML Benchmark + SHAP XAI analysis (Python)"
-	@echo "  make week3-train      Train Spark ML models (LR + RF + GBT) with MLflow tracking"
-	@echo "  make week3-stream     Start Spark Structured Streaming inference: Kafka → Postgres"
-	@echo "  make week3-demo       Run full Week 3 end-to-end milestone demo"
-	@echo "  make clean            Clean local volumes and temporary files"
+	@echo "  make up                 Start the entire 12-container cluster in background"
+	@echo "  make down               Stop and teardown containers"
+	@echo "  make status             Show running container status"
+	@echo "  make logs               Follow all docker logs"
+	@echo "  make data               Download and generate BTS flight dataset"
+	@echo "  make register-cdc       Register Debezium PostgreSQL CDC connector via REST API"
+	@echo "  make simulate           Run live flight departures simulator to PostgreSQL"
+	@echo "  make verify-stream      Run Kafka consumer to verify CDC live stream"
+	@echo "  make health             Run automated cluster audit and healthcheck"
+	@echo "  make week2-ingest       Ingest CSV/Kafka into HDFS in Snappy Parquet format"
+	@echo "  make week2-analytics    Run Spark SQL batch analytics and save KPIs to Postgres"
+	@echo "  make week2-verify-hdfs  Audit HDFS Parquet storage and replication factor = 2"
+	@echo "  make week2-demo         Run full intermediate milestone end-to-end demo"
+	@echo "  --- SEMAINE 3 ---"
+	@echo "  make week3-eda          Run full EDA + ML Benchmark + SHAP XAI analysis"
+	@echo "  make week3-train        Train Spark ML (LR+RF+GBT) + CrossValidator + MLflow [NOTE FINALE]"
+	@echo "  make week3-train-fast   Train Spark ML sans CrossValidator (demo rapide)"
+	@echo "  make week3-stream       Start Spark Structured Streaming: Kafka -> Postgres"
+	@echo "  make week3-demo         Run full Week 3 end-to-end milestone demo"
+	@echo "  make clean              Clean local volumes and temporary files"
 
 up:
 	docker compose up -d
@@ -75,7 +77,7 @@ week2-demo:
 	python batch/demo_week2.py
 
 # ==============================================================================
-# WEEK 3 — ML Pipeline + XAI + Streaming
+# SEMAINE 3 — ML Pipeline + XAI + Streaming
 # ==============================================================================
 
 week3-eda:
@@ -86,17 +88,33 @@ week3-eda:
 		--sample-size 100000 \
 		--shap-samples 2000
 
+# Entraînement COMPLET avec CrossValidator (Exigence 6 fiche — pour la notation finale)
 week3-train:
-	@echo "Submitting Spark ML training job (LR + RF + GBT) with MLflow tracking..."
+	@echo "Spark ML Training : LR + RF + GBT + CrossValidator + MLflow + HDFS save [NOTE FINALE]"
+	docker exec spark-master /opt/spark/bin/spark-submit \
+		--master spark://spark-master:7077 \
+		--driver-memory 1g \
+		--executor-memory 1g \
+		--conf spark.sql.shuffle.partitions=8 \
+		--conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 \
+		/opt/spark/project/batch/train_spark_ml.py \
+		--hdfs-path hdfs://hdfs-namenode:9000/flightflow/parquet \
+		--hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow \
+		--mlflow-uri http://mlflow-server:5000 \
+		--cv-folds 3
+
+# Entraînement RAPIDE sans CrossValidator (démo uniquement — NE PAS utiliser pour la note)
+week3-train-fast:
+	@echo "Spark ML Training (mode DEMO — sans CrossValidator) ..."
 	docker exec spark-master /opt/spark/bin/spark-submit \
 		--master spark://spark-master:7077 \
 		--driver-memory 1g \
 		--executor-memory 1g \
 		--conf spark.sql.shuffle.partitions=4 \
 		--conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 \
-		--packages org.mlflow:mlflow-spark_2.12:2.9.2 \
 		/opt/spark/project/batch/train_spark_ml.py \
 		--hdfs-path hdfs://hdfs-namenode:9000/flightflow/parquet \
+		--hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow \
 		--mlflow-uri http://mlflow-server:5000 \
 		--skip-cv
 
@@ -107,7 +125,7 @@ week3-stream:
 		--driver-memory 512m \
 		--executor-memory 512m \
 		--conf spark.sql.shuffle.partitions=2 \
-		--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.mlflow:mlflow-spark_2.12:2.9.2,org.postgresql:postgresql:42.7.3 \
+		--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.7.3 \
 		/opt/spark/project/streaming/predict_streaming.py \
 		--mlflow-uri http://mlflow-server:5000 \
 		--kafka-brokers kafka:9092 \
