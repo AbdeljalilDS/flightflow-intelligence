@@ -215,6 +215,33 @@ def compute_historical_rates(train_df):
     return airline_rates, origin_rates
 
 
+def save_historical_rates_to_hdfs(
+    airline_rates, origin_rates, hdfs_base: str
+) -> str:
+    """
+    Sauvegarde les taux historiques dans HDFS en Parquet.
+
+    Ces taux sont lus au démarrage par predict_streaming.py pour éliminer
+    le training-serving skew : le streaming utilise les mêmes valeurs
+    que celles calculées lors de l'entraînement (pas une constante nationale).
+
+    Chemin : {hdfs_base}/historical_rates/airline/   (airline → hist_airline_delay_rate)
+              {hdfs_base}/historical_rates/origin/    (origin_airport → hist_origin_delay_rate)
+    """
+    airline_path = f"{hdfs_base}/historical_rates/airline"
+    origin_path  = f"{hdfs_base}/historical_rates/origin"
+
+    try:
+        airline_rates.write.mode("overwrite").parquet(airline_path)
+        origin_rates.write.mode("overwrite").parquet(origin_path)
+        print(f"  [HDFS] ✅ Taux historiques compagnies  → {airline_path}")
+        print(f"  [HDFS] ✅ Taux historiques aéroports   → {origin_path}")
+    except Exception as exc:
+        print(f"  [WARN] Sauvegarde taux historiques HDFS échouée : {exc}", file=sys.stderr)
+
+    return hdfs_base
+
+
 def join_historical_rates(df, airline_rates, origin_rates):
     """Joint les taux historiques sur un DataFrame (train ou test)."""
     global_rate = airline_rates.agg(avg("hist_airline_delay_rate")).collect()[0][0] or 0.0
@@ -846,6 +873,12 @@ def main() -> None:
     train_df, class_ratio = add_class_weight(train_df)
     train_df.cache()
     test_df.cache()
+
+    # Sauvegarde des taux historiques dans HDFS → utilisés par predict_streaming.py
+    # Élimine le training-serving skew : le streaming charge ces valeurs réelles
+    # au lieu d'utiliser une constante nationale (~0.195)
+    print(f"\n  Sauvegarde des taux historiques dans HDFS...")
+    save_historical_rates_to_hdfs(airline_rates, origin_rates, args.hdfs_model_base)
 
     # =================================================================
     # ÉTAPE 4 : Définition des 5 modèles (Exigences 5 & 6)

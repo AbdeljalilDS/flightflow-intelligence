@@ -68,6 +68,10 @@ TRIGGER_INTERVAL    = "15 seconds"
 TWO_PI              = 2.0 * math.pi
 SEPARATOR           = "=" * 70
 
+# Chemin HDFS des taux historiques sauvegardés par train_spark_ml.py
+HDFS_MODEL_BASE     = "hdfs://hdfs-namenode:9000/models/flightflow"
+HISTORICAL_RATES_FALLBACK = 0.195   # moyenne nationale BTS — utilisée si HDFS indisponible
+
 # Seuils de risque métier (calibrés sur les données BTS 2022)
 THRESHOLD_HIGH   = 0.65   # au-dessus → retard presque certain → alerte gate
 THRESHOLD_MEDIUM = 0.40   # au-dessus → surveiller → informer passagers
@@ -120,38 +124,62 @@ def create_spark_session(master_url: str = "spark://spark-master:7077") -> Spark
 # Feature Engineering (IDENTIQUE au training — pas de dérive de features)
 # ---------------------------------------------------------------------------
 
-def build_streaming_features(df):
+def load_historical_rates(spark, hdfs_model_base: str) -> tuple:
+    """
+    Charge les taux de retard historiques depuis HDFS (sauvegardés par train_spark_ml.py).
+
+    Élimine le training-serving skew :
+      - En training : taux calculés dynamiquement sur train_df
+      - En streaming : MÊMES taux chargés depuis HDFS (broadcast join)
+      - Fallback     : constante nationale 0.195 si HDFS indisponible
+
+    Les DataFrames retournés sont broadcastés (petite taille, quelques centaines de lignes)
+    pour optimiser le join sur chaque micro-batch.
+    """
+    airline_path = f"{hdfs_model_base}/historical_rates/airline"
+    origin_path  = f"{hdfs_model_base}/historical_rates/origin"
+
+    try:
+        airline_rates = spark.read.parquet(airline_path)
+        origin_rates  = spark.read.parquet(origin_path)
+        n_a = airline_rates.count()
+        n_o = origin_rates.count()
+        print(f"  [HDFS] ✅ Taux historiques chargés : {n_a} compagnies, {n_o} aéroports")
+        return airline_rates, origin_rates
+    except Exception as exc:
+        print(f"  [WARN] Taux historiques HDFS introuvables : {exc}", file=sys.stderr)
+        print(f"  [WARN] → Fallback : constante nationale {HISTORICAL_RATES_FALLBACK}", file=sys.stderr)
+        print(f"  [WARN] → Lancez 'make week3-train' pour régénérer les taux.", file=sys.stderr)
+        return None, None
+
+
+def build_streaming_features(df, airline_rates=None, origin_rates=None):
     """
     Applique exactement les mêmes transformations que train_spark_ml.py.
 
     RÈGLE D'OR du ML en production :
       Le code de feature engineering en inférence DOIT être identique
       au code utilisé lors de l'entraînement. Toute divergence crée
-      un "training-serving skew" qui dégrade silencieusement le modèle.
+      un 'training-serving skew' qui dégrade silencieusement le modèle.
 
-    Note : les historical_delay_rate ne sont PAS recalculés ici en streaming
-    car ils nécessitent l'historique complet. On utilise des valeurs par défaut
-    (taux national moyen ~0.20). Pour la production, ces taux seraient pré-calculés
-    quotidiennement et chargés en broadcast join depuis une table de référence.
+    Les taux historiques (hist_airline_delay_rate, hist_origin_delay_rate)
+    sont chargés depuis HDFS (sauvegardés à la fin de train_spark_ml.py)
+    via broadcast join — ZÉRO constante codée en dur.
+    Fallback : moyenne nationale 0.195 si HDFS indisponible.
     """
-    # Heure décimale (ex: HHMM 1430 → 14.5)
-    dep_hour       = (col("scheduled_departure") / 100).cast(IntegerType())
-    dep_min        = col("scheduled_departure") % 100
+    dep_hour        = (col("scheduled_departure") / 100).cast(IntegerType())
+    dep_min         = col("scheduled_departure") % 100
     continuous_hour = dep_hour + (dep_min / 60.0)
 
     df = (
         df
         .withColumn("continuous_hour", continuous_hour)
-
-        # --- Encodage cyclique ---
-        .withColumn("hour_sin",   sin(continuous_hour * lit(TWO_PI / 24.0)))
-        .withColumn("hour_cos",   cos(continuous_hour * lit(TWO_PI / 24.0)))
-        .withColumn("month_sin",  sin((col("month") - 1) * lit(TWO_PI / 12.0)))
-        .withColumn("month_cos",  cos((col("month") - 1) * lit(TWO_PI / 12.0)))
-        .withColumn("dow_sin",    sin((col("day_of_week") - 1) * lit(TWO_PI / 7.0)))
-        .withColumn("dow_cos",    cos((col("day_of_week") - 1) * lit(TWO_PI / 7.0)))
-
-        # --- Features métier ---
+        .withColumn("hour_sin",   F.sin(continuous_hour * lit(TWO_PI / 24.0)))
+        .withColumn("hour_cos",   F.cos(continuous_hour * lit(TWO_PI / 24.0)))
+        .withColumn("month_sin",  F.sin((col("month") - 1) * lit(TWO_PI / 12.0)))
+        .withColumn("month_cos",  F.cos((col("month") - 1) * lit(TWO_PI / 12.0)))
+        .withColumn("dow_sin",    F.sin((col("day_of_week") - 1) * lit(TWO_PI / 7.0)))
+        .withColumn("dow_cos",    F.cos((col("day_of_week") - 1) * lit(TWO_PI / 7.0)))
         .withColumn("is_peak_hour",
             when(
                 ((dep_hour >= 7) & (dep_hour <= 9)) |
@@ -165,12 +193,37 @@ def build_streaming_features(df):
         .withColumn("estimated_speed_mph",
             col("distance") / (col("scheduled_time") / 60.0)
         )
-
-        # --- Taux historiques (valeurs nationales moyennes comme fallback) ---
-        # En production réelle : broadcast join sur une table pré-calculée quotidiennement
-        .withColumn("hist_airline_delay_rate", lit(0.195))
-        .withColumn("hist_origin_delay_rate",  lit(0.195))
     )
+
+    # Broadcast join des taux historiques réels (depuis HDFS)
+    if airline_rates is not None:
+        global_airline_rate = (
+            airline_rates
+            .agg(F.avg("hist_airline_delay_rate"))
+            .collect()[0][0] or HISTORICAL_RATES_FALLBACK
+        )
+        df = (
+            df
+            .join(F.broadcast(airline_rates), on="airline", how="left")
+            .fillna({"hist_airline_delay_rate": global_airline_rate})
+        )
+    else:
+        df = df.withColumn("hist_airline_delay_rate", lit(HISTORICAL_RATES_FALLBACK))
+
+    if origin_rates is not None:
+        global_origin_rate = (
+            origin_rates
+            .agg(F.avg("hist_origin_delay_rate"))
+            .collect()[0][0] or HISTORICAL_RATES_FALLBACK
+        )
+        df = (
+            df
+            .join(F.broadcast(origin_rates), on="origin_airport", how="left")
+            .fillna({"hist_origin_delay_rate": global_origin_rate})
+        )
+    else:
+        df = df.withColumn("hist_origin_delay_rate", lit(HISTORICAL_RATES_FALLBACK))
+
     return df
 
 
@@ -218,16 +271,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="FlightFlow — Inférence Streaming Temps Réel (Semaine 3)"
     )
-    parser.add_argument("--kafka-servers",  default=KAFKA_BOOTSTRAP)
-    parser.add_argument("--topic",          default=KAFKA_TOPIC)
-    parser.add_argument("--mlflow-uri",     default=MLFLOW_TRACKING_URI)
-    parser.add_argument("--model-stage",    default=MODEL_STAGE)
-    parser.add_argument("--sink-url",       default=SINK_JDBC_URL)
-    parser.add_argument("--sink-user",      default=SINK_USER)
-    parser.add_argument("--sink-password",  default=SINK_PASSWORD)
-    parser.add_argument("--checkpoint-dir", default=CHECKPOINT_DIR)
-    parser.add_argument("--trigger",        default=TRIGGER_INTERVAL)
-    parser.add_argument("--master",         default="auto")
+    parser.add_argument("--kafka-servers",   default=KAFKA_BOOTSTRAP)
+    parser.add_argument("--topic",           default=KAFKA_TOPIC)
+    parser.add_argument("--mlflow-uri",      default=MLFLOW_TRACKING_URI)
+    parser.add_argument("--model-stage",     default=MODEL_STAGE)
+    parser.add_argument("--sink-url",        default=SINK_JDBC_URL)
+    parser.add_argument("--sink-user",       default=SINK_USER)
+    parser.add_argument("--sink-password",   default=SINK_PASSWORD)
+    parser.add_argument("--checkpoint-dir",  default=CHECKPOINT_DIR)
+    parser.add_argument("--trigger",         default=TRIGGER_INTERVAL)
+    parser.add_argument("--master",          default="auto")
+    parser.add_argument("--hdfs-model-base", default=HDFS_MODEL_BASE,
+                        help="Chemin HDFS des taux historiques (depuis train_spark_ml.py)")
     args = parser.parse_args()
 
     print(SEPARATOR)
@@ -260,8 +315,12 @@ def main() -> None:
     spark = create_spark_session(master_url=args.master)
     spark.sparkContext.setLogLevel("WARN")
 
-    # --- 3. Lecture du flux Kafka ---
-    print(f"\n[2/4] Connexion au broker Kafka : {args.kafka_servers}")
+    # --- 3. Chargement des taux historiques depuis HDFS (élimine le training-serving skew) ---
+    print(f"\n[2/5] Chargement des taux historiques depuis HDFS...")
+    airline_rates, origin_rates = load_historical_rates(spark, args.hdfs_model_base)
+
+    # --- 4. Lecture du flux Kafka ---
+    print(f"\n[3/5] Connexion au broker Kafka : {args.kafka_servers}")
     stream_df = (
         spark.readStream
         .format("kafka")
@@ -274,24 +333,23 @@ def main() -> None:
     )
     print(f"  [OK] Flux Kafka souscrit au topic : {args.topic}")
 
-    # --- 4. Parsing des messages JSON plats (format SMT ExtractNewRecordState) ---
-    print(f"\n[3/4] Pipeline de transformation et inférence...")
+    # --- 5. Pipeline de transformation et inférence ---
+    print(f"\n[4/5] Pipeline de transformation et inférence...")
     parsed_df = (
         stream_df
         .selectExpr("CAST(value AS STRING) AS json_str")
         .select(from_json(col("json_str"), FLIGHT_SCHEMA).alias("d"))
         .select("d.*")
-        # Filtrer les messages tombstone et les vols sans données essentielles
         .filter(
             col("flight_id").isNotNull() &
             col("airline").isNotNull() &
             col("scheduled_departure").isNotNull() &
-            (col("__op") != "d")     # ignorer les suppressions CDC
+            (col("__op") != "d")
         )
     )
 
-    # Feature engineering (identique au training)
-    featured_df = build_streaming_features(parsed_df)
+    # Feature engineering avec broadcast join des taux historiques réels
+    featured_df = build_streaming_features(parsed_df, airline_rates, origin_rates)
 
     # --- 5. Inférence avec le modèle chargé ---
     predictions_df = loaded_model.transform(featured_df)
@@ -321,8 +379,8 @@ def main() -> None:
         )
     )
 
-    # --- 7. Écriture dans PostgreSQL via foreachBatch ---
-    print(f"\n[4/4] Démarrage du streaming vers PostgreSQL Sink...")
+    # --- Écriture dans PostgreSQL via foreachBatch ---
+    print(f"\n[5/5] Démarrage du streaming vers PostgreSQL Sink...")
 
     jdbc_props = {
         "user":     args.sink_user,

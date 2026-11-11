@@ -4,7 +4,8 @@
 
 .PHONY: help up down status logs clean data register-cdc simulate verify-stream health \
         week2-ingest week2-analytics week2-verify-hdfs week2-demo \
-        week3-eda week3-train week3-train-fast week3-stream week3-demo
+        week3-eda week3-train week3-train-fast week3-stream week3-demo \
+        week3-test week3-test-spark week3-test-unit
 
 help:
 	@echo "FlightFlow Intelligence — Available Commands:"
@@ -27,6 +28,8 @@ help:
 	@echo "  make week3-train-fast   Train Spark ML sans CrossValidator (demo rapide)"
 	@echo "  make week3-stream       Start Spark Structured Streaming: Kafka -> Postgres"
 	@echo "  make week3-demo         Run full Week 3 end-to-end milestone demo"
+	@echo "  make week3-test-unit    Run pure unit tests (no Spark cluster required)"
+	@echo "  make week3-test-spark   Run all tests including Spark integration tests (local[2])"
 	@echo "  make clean              Clean local volumes and temporary files"
 
 up:
@@ -137,6 +140,19 @@ week3-stream:
 week3-demo:
 	@echo "Running FlightFlow Intelligence Week 3 Milestone Demo..."
 	python batch/demo_week3.py
+
+# Tests unitaires (sans cluster Spark — environnement local)
+week3-test-unit:
+	@echo "=== Running pure unit tests (no Spark cluster required) ==="
+	python -m pytest tests/ -v --tb=short -m "unit" --no-header
+
+# Tests d'intégration Spark (SparkSession local[2] — aucun cluster requis)
+week3-test-spark:
+	@echo "=== Running all tests including Spark integration (local[2]) ==="
+	python -m pytest tests/ -v --tb=short --no-header
+
+# Alias pratique
+week3-test: week3-test-spark
 
 clean:
 	docker compose down -v

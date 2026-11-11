@@ -27,6 +27,10 @@ mlflow>=2.15.0
 # --- Connexion PostgreSQL (pour vérifications locales) ---
 psycopg[binary]>=3.2.3
 
-# --- Jupyter ---
+# --- Tests unitaires ---
+pytest>=7.4.0
+pytest-cov>=4.1.0
+
+# --- Jupyter (optionnel, non requis pour la pipeline ML) ---
 jupyterlab>=4.2.0
 ipywidgets>=8.1.0

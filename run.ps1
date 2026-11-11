@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # FlightFlow Intelligence - PowerShell Management Script for Windows
 # ==============================================================================
 param(
@@ -152,7 +152,18 @@ switch ($Command.ToLower()) {
         Write-Host "Executing FlightFlow Intelligence Week 3 Milestone Demo..." -ForegroundColor Green
         python batch/demo_week3.py
     }
-    "clean" {
+    "week3-test-unit" {
+        Write-Host "=== Tests unitaires purs (aucun cluster requis) ===" -ForegroundColor Cyan
+        python -m pytest tests/ -v --tb=short -m "unit" --no-header
+    }
+    "week3-test-spark" {
+        Write-Host "=== Tous les tests + integration Spark (local[2]) ===" -ForegroundColor Cyan
+        python -m pytest tests/ -v --tb=short --no-header
+    }
+    "week3-test" {
+        Write-Host "=== Tous les tests + integration Spark (local[2]) ===" -ForegroundColor Cyan
+        python -m pytest tests/ -v --tb=short --no-header
+    }    "clean" {
         Write-Host "Cleaning up containers and volumes..." -ForegroundColor Red
         docker compose down -v
     }
