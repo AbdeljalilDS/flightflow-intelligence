@@ -103,14 +103,16 @@ switch ($Command.ToLower()) {
             --shap-samples 2000
     }
     "week3-train" {
-        # Entraînement COMPLET avec CrossValidator (Exigence 6 — pour la notation finale)
-        Write-Host "Spark ML Training : LR + RF + GBT + CrossValidator + MLflow + HDFS [NOTE FINALE]" -ForegroundColor Green
+        # 5 modèles : LR + RF + GBT + XGBoost + LightGBM + CrossValidator (note finale)
+        Write-Host "Spark ML : 5 Modeles (LR+RF+GBT+XGBoost+LightGBM) + CrossValidator + MLflow" -ForegroundColor Green
         docker exec spark-master /opt/spark/bin/spark-submit `
             --master spark://spark-master:7077 `
             --driver-memory 1g `
             --executor-memory 1g `
             --conf spark.sql.shuffle.partitions=8 `
             --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
+            --packages ml.dmlc:xgboost4j-spark_2.12:2.0.3,com.microsoft.azure:synapseml_2.12:0.11.4 `
+            --repositories https://mmlspark.azureedge.net/maven `
             /opt/spark/project/batch/train_spark_ml.py `
             --hdfs-path hdfs://hdfs-namenode:9000/flightflow/parquet `
             --hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow `
@@ -118,8 +120,8 @@ switch ($Command.ToLower()) {
             --cv-folds 3
     }
     "week3-train-fast" {
-        # Entraînement RAPIDE sans CrossValidator (demo uniquement)
-        Write-Host "Spark ML Training (mode DEMO - sans CrossValidator)..." -ForegroundColor Yellow
+        # 3 modèles MLlib sans CrossValidator (demo uniquement)
+        Write-Host "Spark ML Training (mode DEMO - 3 modeles MLlib, sans CrossValidator)" -ForegroundColor Yellow
         Write-Host "ATTENTION : utiliser week3-train pour la notation finale." -ForegroundColor Red
         docker exec spark-master /opt/spark/bin/spark-submit `
             --master spark://spark-master:7077 `

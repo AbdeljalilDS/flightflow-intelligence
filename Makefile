@@ -88,24 +88,27 @@ week3-eda:
 		--sample-size 100000 \
 		--shap-samples 2000
 
-# Entraînement COMPLET avec CrossValidator (Exigence 6 fiche — pour la notation finale)
+# Entraînement COMPLET : 5 modèles + CrossValidator + MLflow + HDFS (NOTE FINALE)
+# XGBoost (xgboost4j-spark) + LightGBM (SynapseML) chargés dynamiquement
 week3-train:
-	@echo "Spark ML Training : LR + RF + GBT + CrossValidator + MLflow + HDFS save [NOTE FINALE]"
+	@echo "Spark ML Training : LR + RF + GBT + XGBoost + LightGBM + CrossValidator [NOTE FINALE]"
 	docker exec spark-master /opt/spark/bin/spark-submit \
 		--master spark://spark-master:7077 \
 		--driver-memory 1g \
 		--executor-memory 1g \
 		--conf spark.sql.shuffle.partitions=8 \
 		--conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 \
+		--packages ml.dmlc:xgboost4j-spark_2.12:2.0.3,com.microsoft.azure:synapseml_2.12:0.11.4 \
+		--repositories https://mmlspark.azureedge.net/maven \
 		/opt/spark/project/batch/train_spark_ml.py \
 		--hdfs-path hdfs://hdfs-namenode:9000/flightflow/parquet \
 		--hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow \
 		--mlflow-uri http://mlflow-server:5000 \
 		--cv-folds 3
 
-# Entraînement RAPIDE sans CrossValidator (démo uniquement — NE PAS utiliser pour la note)
+# Entraînement RAPIDE sans CrossValidator, sans XGB/LGB (démo 3 modèles MLlib)
 week3-train-fast:
-	@echo "Spark ML Training (mode DEMO — sans CrossValidator) ..."
+	@echo "Spark ML Training (mode DEMO — 3 modèles MLlib, sans CrossValidator) ..."
 	docker exec spark-master /opt/spark/bin/spark-submit \
 		--master spark://spark-master:7077 \
 		--driver-memory 1g \
