@@ -3,7 +3,8 @@
 # ==============================================================================
 
 .PHONY: help up down status logs clean data register-cdc simulate verify-stream health \
-        week2-ingest week2-analytics week2-verify-hdfs week2-demo
+        week2-ingest week2-analytics week2-verify-hdfs week2-demo \
+        week3-eda week3-train week3-stream week3-demo
 
 help:
 	@echo "FlightFlow Intelligence — Available Commands:"
@@ -20,6 +21,10 @@ help:
 	@echo "  make week2-analytics  Run Spark SQL batch analytics & save KPIs to Postgres Sink"
 	@echo "  make week2-verify-hdfs Audit HDFS Parquet storage and replication factor = 2"
 	@echo "  make week2-demo       Run full intermediate milestone end-to-end demo"
+	@echo "  make week3-eda        Run full EDA + ML Benchmark + SHAP XAI analysis (Python)"
+	@echo "  make week3-train      Train Spark ML models (LR + RF + GBT) with MLflow tracking"
+	@echo "  make week3-stream     Start Spark Structured Streaming inference: Kafka → Postgres"
+	@echo "  make week3-demo       Run full Week 3 end-to-end milestone demo"
 	@echo "  make clean            Clean local volumes and temporary files"
 
 up:
@@ -68,6 +73,49 @@ week2-verify-hdfs:
 
 week2-demo:
 	python batch/demo_week2.py
+
+# ==============================================================================
+# WEEK 3 — ML Pipeline + XAI + Streaming
+# ==============================================================================
+
+week3-eda:
+	@echo "Running EDA + ML Benchmark + SHAP XAI analysis..."
+	python batch/eda_ml_analysis.py \
+		--data-dir data/ \
+		--output-dir docs/ \
+		--sample-size 100000 \
+		--shap-samples 2000
+
+week3-train:
+	@echo "Submitting Spark ML training job (LR + RF + GBT) with MLflow tracking..."
+	docker exec spark-master /opt/spark/bin/spark-submit \
+		--master spark://spark-master:7077 \
+		--driver-memory 1g \
+		--executor-memory 1g \
+		--conf spark.sql.shuffle.partitions=4 \
+		--conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 \
+		--packages org.mlflow:mlflow-spark_2.12:2.9.2 \
+		/opt/spark/project/batch/train_spark_ml.py \
+		--hdfs-path hdfs://hdfs-namenode:9000/flightflow/parquet \
+		--mlflow-uri http://mlflow-server:5000 \
+		--skip-cv
+
+week3-stream:
+	@echo "Starting Spark Structured Streaming inference (Kafka -> Postgres)..."
+	docker exec spark-master /opt/spark/bin/spark-submit \
+		--master spark://spark-master:7077 \
+		--driver-memory 512m \
+		--executor-memory 512m \
+		--conf spark.sql.shuffle.partitions=2 \
+		--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.mlflow:mlflow-spark_2.12:2.9.2,org.postgresql:postgresql:42.7.3 \
+		/opt/spark/project/streaming/predict_streaming.py \
+		--mlflow-uri http://mlflow-server:5000 \
+		--kafka-brokers kafka:9092 \
+		--kafka-topic flights.public.departures
+
+week3-demo:
+	@echo "Running FlightFlow Intelligence Week 3 Milestone Demo..."
+	python batch/demo_week3.py
 
 clean:
 	docker compose down -v

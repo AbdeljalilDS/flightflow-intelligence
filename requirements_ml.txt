@@ -1,0 +1,32 @@
+# FlightFlow Intelligence — Dépendances ML & XAI (Semaine 3)
+# Python 3.11+
+# Installer avec : pip install -r requirements_ml.txt
+
+# --- Data Science core ---
+numpy>=1.26.0
+pandas>=2.2.0
+scipy>=1.13.0
+
+# --- Visualisation ---
+matplotlib>=3.9.0
+seaborn>=0.13.0
+
+# --- Machine Learning sklearn ---
+scikit-learn>=1.5.0
+
+# --- Gradient Boosting (benchmark) ---
+xgboost>=2.1.0
+lightgbm>=4.5.0
+
+# --- XAI / Interpretabilité ---
+shap>=0.45.0
+
+# --- MLflow (tracking + registry) ---
+mlflow>=2.15.0
+
+# --- Connexion PostgreSQL (pour vérifications locales) ---
+psycopg[binary]>=3.2.3
+
+# --- Jupyter ---
+jupyterlab>=4.2.0
+ipywidgets>=8.1.0
