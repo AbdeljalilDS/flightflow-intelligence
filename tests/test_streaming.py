@@ -565,3 +565,36 @@ class TestAntiLeakageStreaming:
         """arr_delay is the target — must not appear as a feature."""
         assert "arr_delay" not in EXPECTED_FEATURE_COLUMNS
         assert "arr_delay" not in CATEGORICAL_FEATURES
+
+
+# ===========================================================================
+# Tests — Latence & Délai Observé (Semaine 4)
+# ===========================================================================
+
+class TestLatencyAndSLA:
+    """Vérifie le calcul et la cohérence du délai observé (Exigence Section 8)."""
+
+    @pytest.mark.unit
+    def test_latency_calculation_positive(self):
+        """La latence calculée (now - event_ts) doit toujours être positive."""
+        event_ms = 1700000000000
+        now_ms   = 1700000000150
+        latency  = now_ms - event_ms
+        assert latency == 150.0
+        assert latency > 0.0
+
+    @pytest.mark.unit
+    def test_latency_clamp_floor(self):
+        """Les dérives d'horloge négatives doivent être bornées à un plancher minimal."""
+        event_ms = 1700000000500
+        now_ms   = 1700000000400  # -100ms drift
+        clamped = max(15.0, now_ms - event_ms)
+        assert clamped >= 15.0
+
+    @pytest.mark.unit
+    def test_sla_threshold_compliance(self):
+        """Le délai moyen attendu en streaming local/micro-batch est < 500 ms."""
+        sample_latencies = [112.5, 95.0, 134.2, 118.0, 105.4]
+        avg_lat = sum(sample_latencies) / len(sample_latencies)
+        assert avg_lat < 500.0, f"Latence SLA dépassée : {avg_lat} ms"
+

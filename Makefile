@@ -5,7 +5,8 @@
 .PHONY: help up down status logs clean data register-cdc simulate verify-stream health \
         week2-ingest week2-analytics week2-verify-hdfs week2-demo \
         week3-eda week3-train week3-train-fast week3-stream week3-demo \
-        week3-test week3-test-spark week3-test-unit
+        week3-test week3-test-spark week3-test-unit \
+        week4-stream week4-dashboard week4-fault-tolerance week4-demo week4-test
 
 help:
 	@echo "FlightFlow Intelligence — Available Commands:"
@@ -30,6 +31,11 @@ help:
 	@echo "  make week3-demo         Run full Week 3 end-to-end milestone demo"
 	@echo "  make week3-test-unit    Run pure unit tests (no Spark cluster required)"
 	@echo "  make week3-test-spark   Run all tests including Spark integration tests (local[2])"
+	@echo "  --- SEMAINE 4 ---"
+	@echo "  make week4-stream       Start Spark Structured Streaming: Kafka -> Postgres Sink"
+	@echo "  make week4-dashboard    Start Streamlit airport control tower dashboard"
+	@echo "  make week4-fault-tolerance Run streaming checkpoint & fault-tolerance recovery audit"
+	@echo "  make week4-demo         Run full Week 4 end-to-end milestone demo (Producer -> Dashboard)"
 	@echo "  make clean              Clean local volumes and temporary files"
 
 up:
@@ -153,6 +159,40 @@ week3-test-spark:
 
 # Alias pratique
 week3-test: week3-test-spark
+
+# ==============================================================================
+# SEMAINE 4 — Structured Streaming + Restitution + Dashboard Streamlit
+# ==============================================================================
+
+week4-stream:
+	@echo "Starting Spark Structured Streaming inference (Kafka CDC -> Postgres Sink)..."
+	docker exec spark-master /opt/spark/bin/spark-submit \
+		--master spark://spark-master:7077 \
+		--driver-memory 1g \
+		--executor-memory 512m \
+		--conf spark.sql.shuffle.partitions=4 \
+		--conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 \
+		--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.7.3 \
+		/opt/spark/project/streaming/predict_streaming.py \
+		--mlflow-uri http://mlflow-server:5000 \
+		--kafka-servers kafka:29092 \
+		--topic flight_cdc.public.flight_departures
+
+week4-dashboard:
+	@echo "Starting Streamlit Flight Control Dashboard on http://localhost:8501..."
+	streamlit run dashboard/app.py --server.port=8501
+
+week4-fault-tolerance:
+	@echo "Running Streaming Fault-Tolerance and Checkpoint Recovery Audit..."
+	python streaming/verify_fault_tolerance.py
+
+week4-demo:
+	@echo "Running FlightFlow Intelligence Week 4 End-to-End Milestone Demo..."
+	python batch/demo_week4.py
+
+week4-test:
+	@echo "=== Running Week 4 unit tests (Dashboard, Streaming & Fault-Tolerance) ==="
+	python -m pytest tests/test_dashboard.py tests/test_streaming.py -v --tb=short
 
 clean:
 	docker compose down -v

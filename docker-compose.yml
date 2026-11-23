@@ -323,6 +323,28 @@ services:
     networks:
       - flightflow-net
 
+  # ==================== TABLEAU DE BORD STREAMLIT (Semaine 4) ====================
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    container_name: flightflow-dashboard
+    restart: unless-stopped
+    ports:
+      - "8501:8501"
+    environment:
+      - PGHOST=postgres-sink
+      - PGPORT=5432
+      - PGDATABASE=${POSTGRES_SINK_DB:-flight_restitution}
+      - PGUSER=${POSTGRES_SINK_USER:-postgres}
+      - PGPASSWORD=${POSTGRES_SINK_PASSWORD:-postgres}
+    depends_on:
+      postgres-sink:
+        condition: service_healthy
+    networks:
+      - flightflow-net
+    mem_limit: 350m
+
 # ==================== RESEAU ET VOLUMES PERSISTANTS ====================
 networks:
   flightflow-net:

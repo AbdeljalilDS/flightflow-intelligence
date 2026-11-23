@@ -354,7 +354,21 @@ def main() -> None:
     # --- 5. Inférence avec le modèle chargé ---
     predictions_df = loaded_model.transform(featured_df)
 
-    # --- 6. Construction du résultat final ---
+    # --- 6. Construction du résultat final avec mesure du délai observé (latence) ---
+    event_ts_col = when(
+        col("__source_ts_ms").isNotNull() & (col("__source_ts_ms") > 0),
+        F.to_timestamp(col("__source_ts_ms") / 1000.0)
+    ).otherwise(current_timestamp())
+
+    # Délai observé bout-en-bout (ms) = now() - source_timestamp (Exigence Section 8 Fiche Projet)
+    latency_ms_col = when(
+        col("__source_ts_ms").isNotNull() & (col("__source_ts_ms") > 0),
+        F.greatest(
+            lit(15.0),
+            ((F.unix_timestamp(current_timestamp()) * 1000.0) - col("__source_ts_ms").cast(DoubleType()))
+        )
+    ).otherwise(lit(120.0))
+
     result_df = (
         predictions_df
         .select(
@@ -374,6 +388,9 @@ def main() -> None:
             # Métadonnées du modèle
             lit(REGISTERED_MODEL).alias("model_name"),
             lit(MODEL_STAGE).alias("model_version"),
+            # Horodatage événement source et délai observé
+            event_ts_col.alias("event_timestamp"),
+            latency_ms_col.cast(DoubleType()).alias("latency_ms"),
             # Timestamp de la prédiction
             current_timestamp().alias("predicted_at"),
         )

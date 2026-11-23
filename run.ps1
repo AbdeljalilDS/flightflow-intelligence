@@ -26,7 +26,13 @@ function Show-Help {
     Write-Host "  .\run.ps1 week3-train-fast    Spark ML sans CrossValidator (demo rapide)"
     Write-Host "  .\run.ps1 week3-stream        Start Spark Structured Streaming: Kafka -> Postgres"
     Write-Host "  .\run.ps1 week3-demo          Run full Week 3 end-to-end milestone demo"
-    Write-Host "  .\run.ps1 clean               Teardown containers and wipe volumes"
+    Write-Host "  --- SEMAINE 4 ---" -ForegroundColor Yellow
+    Write-Host "  .\run.ps1 week4-stream        Start Spark Structured Streaming: Kafka -> Postgres Sink"
+    Write-Host "  .\run.ps1 week4-dashboard     Start Streamlit Flight Control Tower Dashboard"
+    Write-Host "  .\run.ps1 week4-fault-tolerance Run streaming fault-tolerance & recovery audit"
+    Write-Host "  .\run.ps1 week4-demo          Run full Week 4 end-to-end milestone demo (Producer -> Dashboard)"
+    Write-Host "  .\run.ps1 week4-test          Run Week 4 unit tests (Dashboard, Streaming & Fault-Tolerance)"
+    Write-Host "  .\\run.ps1 clean               Teardown containers and wipe volumes"
 }
 
 switch ($Command.ToLower()) {
@@ -163,7 +169,41 @@ switch ($Command.ToLower()) {
     "week3-test" {
         Write-Host "=== Tous les tests + integration Spark (local[2]) ===" -ForegroundColor Cyan
         python -m pytest tests/ -v --tb=short --no-header
-    }    "clean" {
+    }
+    # ==========================================================================
+    # SEMAINE 4 — Structured Streaming + Restitution + Dashboard Streamlit
+    # ==========================================================================
+    "week4-stream" {
+        Write-Host "Starting Spark Structured Streaming Inference (Kafka CDC -> Postgres Sink)..." -ForegroundColor Green
+        docker exec spark-master /opt/spark/bin/spark-submit `
+            --master spark://spark-master:7077 `
+            --driver-memory 1g `
+            --executor-memory 512m `
+            --conf spark.sql.shuffle.partitions=4 `
+            --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
+            --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.7.3 `
+            /opt/spark/project/streaming/predict_streaming.py `
+            --mlflow-uri http://mlflow-server:5000 `
+            --kafka-servers kafka:29092 `
+            --topic flight_cdc.public.flight_departures
+    }
+    "week4-dashboard" {
+        Write-Host "Starting Streamlit Flight Control Dashboard on http://localhost:8501..." -ForegroundColor Cyan
+        streamlit run dashboard/app.py --server.port=8501
+    }
+    "week4-fault-tolerance" {
+        Write-Host "Running Streaming Fault-Tolerance and Checkpoint Recovery Audit..." -ForegroundColor Cyan
+        python streaming/verify_fault_tolerance.py
+    }
+    "week4-demo" {
+        Write-Host "Executing FlightFlow Intelligence Week 4 End-to-End Milestone Demo..." -ForegroundColor Green
+        python batch/demo_week4.py
+    }
+    "week4-test" {
+        Write-Host "=== Tests unitaires Semaine 4 (Dashboard & Streaming) ===" -ForegroundColor Cyan
+        python -m pytest tests/test_dashboard.py tests/test_streaming.py -v --tb=short
+    }
+    "clean" {
         Write-Host "Cleaning up containers and volumes..." -ForegroundColor Red
         docker compose down -v
     }
