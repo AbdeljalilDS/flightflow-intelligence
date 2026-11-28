@@ -141,6 +141,15 @@ class TestAntiLeakage:
         leakage_lower = {c.lower() for c in LEAKAGE_COLS}
         assert "arr_delay" in leakage_lower or "arR_DELAY".lower() in leakage_lower
 
+    def test_post_departure_features_strictly_excluded(self):
+        """
+        Vérifie que toutes les features post-départ (Section 4 fiche) sont dans LEAKAGE_COLS.
+        Interdiction absolue : TAXI_OUT, ACTUAL_ELAPSED_TIME, AIR_TIME, WHEELS_ON.
+        """
+        leakage_lower = {c.lower() for c in LEAKAGE_COLS}
+        for post_dep in ["taxi_out", "actual_elapsed_time", "air_time", "wheels_on"]:
+            assert post_dep in leakage_lower, f"Feature post-départ manquante dans LEAKAGE_COLS : {post_dep}"
+
     def test_build_feature_matrix_excludes_leakage(self, small_df):
         """
         Les colonnes de LEAKAGE_COLS ne doivent PAS apparaître dans X

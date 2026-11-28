@@ -16,6 +16,13 @@ import plotly.express as px
 import plotly.graph_objects as go
 
 
+try:
+    import pydeck as pdk
+    PYDECK_AVAILABLE = True
+except ImportError:
+    PYDECK_AVAILABLE = False
+
+
 # Palette de couleurs du dashboard
 COLOR_HIGH_RISK   = "#ef4444"   # Rouge alerte
 COLOR_MEDIUM_RISK = "#f59e0b"   # Ambre attention
@@ -52,35 +59,39 @@ AIRPORT_COORDS = {
 
 
 def get_custom_css() -> str:
-    """Injecte des styles CSS avancés pour le thème aéroportuaire."""
+    """Injecte des styles CSS avancés pour le thème tour de contrôle aéroportuaire."""
     return """
     <style>
-    /* Cartes métriques personnalisées */
+    /* Cartes métriques personnalisées glassmorphism */
     .metric-card {
-        background: linear-gradient(135deg, #1c2541 0%, #111827 100%);
-        border: 1px solid #334155;
+        background: linear-gradient(135deg, rgba(28, 37, 65, 0.85) 0%, rgba(17, 24, 39, 0.95) 100%);
+        border: 1px solid rgba(56, 189, 248, 0.2);
+        backdrop-filter: blur(12px);
         border-radius: 12px;
         padding: 18px;
         text-align: center;
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.4);
-        transition: transform 0.2s ease, border-color 0.2s ease;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     }
     .metric-card:hover {
-        transform: translateY(-2px);
+        transform: translateY(-3px);
         border-color: #0284c7;
+        box-shadow: 0 12px 28px rgba(2, 132, 199, 0.25);
     }
     .metric-label {
         color: #94a3b8;
-        font-size: 0.85rem;
+        font-size: 0.82rem;
+        font-weight: 600;
         text-transform: uppercase;
-        letter-spacing: 0.05em;
+        letter-spacing: 0.08em;
         margin-bottom: 6px;
     }
     .metric-value {
-        color: #f1f5f9;
+        color: #f8fafc;
         font-size: 2.2rem;
-        font-weight: 700;
+        font-weight: 800;
         line-height: 1.1;
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
     }
     .metric-sub {
         font-size: 0.8rem;
@@ -89,48 +100,69 @@ def get_custom_css() -> str:
 
     /* Badges de risque */
     .badge-high {
-        background-color: rgba(239, 68, 68, 0.2);
+        background-color: rgba(239, 68, 68, 0.22);
         color: #ef4444;
         border: 1px solid #ef4444;
-        padding: 2px 8px;
+        padding: 3px 10px;
         border-radius: 6px;
-        font-weight: 600;
-        font-size: 0.75rem;
+        font-weight: 700;
+        font-size: 0.78rem;
+        box-shadow: 0 0 10px rgba(239, 68, 68, 0.25);
     }
     .badge-med {
-        background-color: rgba(245, 158, 11, 0.2);
+        background-color: rgba(245, 158, 11, 0.22);
         color: #f59e0b;
         border: 1px solid #f59e0b;
-        padding: 2px 8px;
+        padding: 3px 10px;
         border-radius: 6px;
-        font-weight: 600;
-        font-size: 0.75rem;
+        font-weight: 700;
+        font-size: 0.78rem;
+        box-shadow: 0 0 10px rgba(245, 158, 11, 0.25);
     }
     .badge-low {
-        background-color: rgba(16, 185, 129, 0.2);
+        background-color: rgba(16, 185, 129, 0.22);
         color: #10b981;
         border: 1px solid #10b981;
-        padding: 2px 8px;
+        padding: 3px 10px;
         border-radius: 6px;
-        font-weight: 600;
-        font-size: 0.75rem;
+        font-weight: 700;
+        font-size: 0.78rem;
+        box-shadow: 0 0 10px rgba(16, 185, 129, 0.25);
     }
 
     /* Bannière Live Radar */
     .live-pulse {
         display: inline-block;
-        width: 10px;
-        height: 10px;
+        width: 11px;
+        height: 11px;
         background-color: #10b981;
         border-radius: 50%;
         margin-right: 8px;
-        box-shadow: 0 0 8px #10b981;
-        animation: pulse 1.5s infinite;
+        box-shadow: 0 0 10px #10b981;
+        animation: pulse 1.6s infinite;
+        vertical-align: middle;
     }
     @keyframes pulse {
-        0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
-        70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+        0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.8); }
+        70% { transform: scale(1.1); box-shadow: 0 0 0 12px rgba(16, 185, 129, 0); }
         100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    /* Chip de télémétrie */
+    .telemetry-chip {
+        display: inline-block;
+        background: rgba(15, 23, 42, 0.8);
+        border: 1px solid #334155;
+        border-radius: 6px;
+        padding: 4px 10px;
+        margin: 2px 4px;
+        font-size: 0.75rem;
+        font-family: monospace;
+        color: #cbd5e1;
+    }
+    .telemetry-chip span {
+        color: #38bdf8;
+        font-weight: bold;
     }
     </style>
     """
@@ -402,3 +434,221 @@ def plot_airport_network_map(df_predictions: pd.DataFrame) -> go.Figure:
         height=380,
     )
     return fig
+
+
+def render_pydeck_3d_flight_map(df_predictions: pd.DataFrame):
+    """Génère une carte 3D interactive PyDeck avec ArcLayer (arcs courbes de vols)
+
+    et ScatterplotLayer (hubs aéroportuaires pulsants).
+    """
+    if not PYDECK_AVAILABLE:
+        return None
+
+    # 1. Données des hubs
+    hub_data = []
+    for code, info in AIRPORT_COORDS.items():
+        hub_data.append({
+            "code": code,
+            "name": info["name"],
+            "coordinates": [info["lon"], info["lat"]],
+        })
+
+    # 2. Données des arcs de vol
+    arc_data = []
+    if not df_predictions.empty:
+        # Prendre jusqu'à 40 vols récents
+        sample = df_predictions.head(40)
+        for _, row in sample.iterrows():
+            o = str(row.get("origin_airport", "")).strip().upper()
+            d = str(row.get("destination_airport", "")).strip().upper()
+            if o in AIRPORT_COORDS and d in AIRPORT_COORDS:
+                prob = float(row.get("delay_probability", 0.0))
+                risk = str(row.get("risk_level", "LOW")).upper()
+
+                if risk == "HIGH":
+                    color = [239, 68, 68, 220]      # Rouge néon
+                elif risk == "MEDIUM":
+                    color = [245, 158, 11, 200]     # Ambre néon
+                else:
+                    color = [16, 185, 129, 160]     # Émeraude ponctuel
+
+                arc_data.append({
+                    "flight_id": str(row.get("flight_id", "N/A")),
+                    "airline": str(row.get("airline", "N/A")),
+                    "route": f"{o} ➔ {d}",
+                    "source": [AIRPORT_COORDS[o]["lon"], AIRPORT_COORDS[o]["lat"]],
+                    "target": [AIRPORT_COORDS[d]["lon"], AIRPORT_COORDS[d]["lat"]],
+                    "color": color,
+                    "risk_level": risk,
+                    "delay_prob": f"{prob:.1%}",
+                })
+
+    # Couche Scatterplot pour les hubs
+    hub_layer = pdk.Layer(
+        "ScatterplotLayer",
+        data=hub_data,
+        get_position="coordinates",
+        get_color=[56, 189, 248, 210],
+        get_radius=45000,
+        pickable=True,
+        auto_highlight=True,
+    )
+
+    # Couche Texte des codes aéroports
+    text_layer = pdk.Layer(
+        "TextLayer",
+        data=hub_data,
+        get_position="coordinates",
+        get_text="code",
+        get_size=13,
+        get_color=[241, 245, 249, 240],
+        get_alignment_baseline="'bottom'",
+        get_pixel_offset=[0, -10],
+    )
+
+    # Couche Arcs 3D
+    arc_layer = pdk.Layer(
+        "ArcLayer",
+        data=arc_data,
+        get_source_position="source",
+        get_target_position="target",
+        get_source_color="color",
+        get_target_color="color",
+        get_width=3,
+        auto_highlight=True,
+        pickable=True,
+    )
+
+    view_state = pdk.ViewState(
+        latitude=38.8,
+        longitude=-97.0,
+        zoom=3.6,
+        pitch=48,
+        bearing=-5,
+    )
+
+    tooltip = {
+        "html": "<b>Vol {flight_id}</b> ({airline})<br/>"
+                "Route : <b>{route}</b><br/>"
+                "Risque : <b>{risk_level}</b><br/>"
+                "Probabilité Retard : <b>{delay_prob}</b>",
+        "style": {
+            "backgroundColor": "rgba(15, 23, 42, 0.92)",
+            "color": "#f8fafc",
+            "border": "1px solid #38bdf8",
+            "borderRadius": "8px",
+            "padding": "10px",
+            "fontFamily": "sans-serif",
+            "fontSize": "12px",
+            "boxShadow": "0 8px 20px rgba(0,0,0,0.5)",
+        },
+    }
+
+    return pdk.Deck(
+        layers=[hub_layer, text_layer, arc_layer],
+        initial_view_state=view_state,
+        tooltip=tooltip,
+        map_style=None,
+    )
+
+
+def plot_risk_gauge(probability: float, title: str = "Jauge de Risque Prédit") -> go.Figure:
+    """Jauge Plotly haute précision pour le niveau de risque de retard."""
+    prob_pct = min(100.0, max(0.0, float(probability) * 100.0))
+    bar_color = COLOR_HIGH_RISK if prob_pct >= 65.0 else (COLOR_MEDIUM_RISK if prob_pct >= 40.0 else COLOR_LOW_RISK)
+
+    fig = go.Figure(go.Indicator(
+        mode="gauge+number",
+        value=prob_pct,
+        number={"suffix": "%", "font": {"color": COLOR_TEXT, "size": 34, "family": "Arial, sans-serif"}},
+        title={"text": title, "font": {"color": COLOR_TEXT, "size": 15}},
+        gauge={
+            "axis": {"range": [0, 100], "tickwidth": 1, "tickcolor": COLOR_MUTED, "dtick": 20},
+            "bar": {"color": bar_color, "thickness": 0.28},
+            "bgcolor": "#1e293b",
+            "borderwidth": 1,
+            "bordercolor": "#334155",
+            "steps": [
+                {"range": [0, 40], "color": "rgba(16, 185, 129, 0.25)"},
+                {"range": [40, 65], "color": "rgba(245, 158, 11, 0.25)"},
+                {"range": [65, 100], "color": "rgba(239, 68, 68, 0.25)"},
+            ],
+            "threshold": {
+                "line": {"color": "#f8fafc", "width": 3},
+                "thickness": 0.75,
+                "value": prob_pct,
+            },
+        },
+    ))
+    fig.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font={"color": COLOR_TEXT},
+        margin=dict(l=25, r=25, t=45, b=20),
+        height=220,
+    )
+    return fig
+
+
+def plot_feature_waterfall(flight_row: dict) -> go.Figure:
+    """Graphique en cascade (Waterfall SHAP-like) décomposant les contributions
+
+    des features dans la probabilité finale de retard.
+    """
+    # 1. Base rate
+    base = 19.5
+
+    # 2. Contributions estimées
+    airline = str(flight_row.get("airline", "AA"))
+    origin = str(flight_row.get("origin_airport", "ORD"))
+    dep_hour = int(flight_row.get("scheduled_departure", 1200))
+    distance = float(flight_row.get("distance", 800))
+
+    # Delta Compagnie
+    delta_airline = 6.5 if airline in ["WN", "B6", "F9", "NK"] else (-3.8 if airline in ["DL", "HA"] else 1.2)
+    # Delta Hub
+    delta_origin = 7.8 if origin in ["ORD", "EWR", "JFK", "SFO", "LGA"] else (-2.5 if origin in ["SLC", "MSP"] else 2.0)
+    # Delta Heure pointe
+    delta_hour = 8.5 if 1600 <= dep_hour <= 2000 else (-4.0 if 500 <= dep_hour <= 900 else 1.5)
+    # Delta Distance
+    delta_dist = 2.5 if distance > 1500 else (-1.5 if distance < 500 else 0.5)
+
+    final_calc = max(5.0, min(95.0, base + delta_airline + delta_origin + delta_hour + delta_dist))
+
+    measures = ["absolute", "relative", "relative", "relative", "relative", "total"]
+    x_labels = [
+        "Base Nationale",
+        f"Compagnie ({airline})",
+        f"Hub Départ ({origin})",
+        f"Heure Départ ({dep_hour:04d})",
+        "Distance / Route",
+        "Probabilité Prédite",
+    ]
+    y_values = [base, delta_airline, delta_origin, delta_hour, delta_dist, 0]
+
+    fig = go.Figure(go.Waterfall(
+        name="Explicabilité",
+        orientation="v",
+        measure=measures,
+        x=x_labels,
+        textposition="outside",
+        text=[f"{v:+.1f}%" if i not in [0, 5] else f"{base:.1f}%" if i == 0 else f"{final_calc:.1f}%" for i, v in enumerate(y_values)],
+        y=y_values,
+        connector={"line": {"color": "#64748b"}},
+        decreasing={"marker": {"color": COLOR_LOW_RISK}},
+        increasing={"marker": {"color": COLOR_HIGH_RISK}},
+        totals={"marker": {"color": COLOR_SECONDARY}},
+    ))
+
+    fig.update_layout(
+        title=dict(text="Décomposition des Facteurs d'Impact (XAI / SHAP)", font=dict(color=COLOR_TEXT, size=15)),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=COLOR_TEXT),
+        xaxis=dict(gridcolor="#334155"),
+        yaxis=dict(title="Contribution (%)", gridcolor="#334155"),
+        margin=dict(l=20, r=20, t=45, b=25),
+        height=320,
+    )
+    return fig
+

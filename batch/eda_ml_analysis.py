@@ -197,13 +197,17 @@ TARGET = "IS_DELAY"
 # Features used AFTER leakage audit:
 #  - ARR_DELAY, DEP_DELAY → pure leakage (caused by delay) → EXCLUDED
 #  - CARRIER_DELAY, WEATHER_DELAY, NAS_DELAY → leakage subtypes → EXCLUDED
-LEAKAGE_COLS = {"ARR_DELAY", "DEP_DELAY", "CARRIER_DELAY", "WEATHER_DELAY", "NAS_DELAY"}
+#  - TAXI_OUT, ACTUAL_ELAPSED_TIME, AIR_TIME, WHEELS_ON → post-departure features (Section 4 fiche) → EXCLUDED
+LEAKAGE_COLS = {
+    "ARR_DELAY", "DEP_DELAY", "CARRIER_DELAY", "WEATHER_DELAY", "NAS_DELAY",
+    "ACTUAL_ELAPSED_TIME", "AIR_TIME", "WHEELS_ON", "WHEELS_OFF", "TAXI_OUT", "TAXI_IN",
+}
 
 CATEGORICAL_COLS = ["UNIQUE_CARRIER", "ORIGIN", "DEST"]
 
 NUMERIC_COLS = [
     "DAY_OF_MONTH", "DAY_OF_WEEK", "MONTH",
-    "CRS_DEP_TIME", "TAXI_OUT", "DISTANCE", "CRS_ELAPSED_TIME",
+    "CRS_DEP_TIME", "DISTANCE", "CRS_ELAPSED_TIME",
 ]
 
 ENGINEERED_COLS = [
@@ -1088,6 +1092,71 @@ def ml_06_benchmark_heatmap(results: List[Dict], out: Path) -> None:
     save_fig(fig, out, "ml_06_benchmark_heatmap")
 
 
+def ml_07_cost_optimization(
+    results: List[Dict],
+    out: Path,
+    cost_fp: float = 150.0,
+    cost_fn: float = 2500.0,
+) -> None:
+    """
+    ML-07: Financial cost curve vs decision threshold (Airport Business Loss Matrix).
+    Section 4 & 8 de la Fiche Projet : Interprétation économique des Faux Positifs vs Faux Négatifs.
+    - Faux Positif (FP) = Fausse alerte opérationnelle (~$150 : personnel mobilisé, passerelle tampon).
+    - Faux Négatif (FN) = Retard critique non anticipé (~$2,500 : indemnisation passagers, correspondances manquées, effet domino).
+    """
+    fig, ax = plt.subplots(figsize=(11, 6))
+    thresholds = np.linspace(0.05, 0.95, 91)
+
+    for i, res in enumerate(results):
+        y_test = res.get("_y_test")
+        y_prob = res.get("_y_prob")
+        if y_test is None or y_prob is None:
+            continue
+
+        costs = []
+        n_samples = len(y_test)
+        y_test_arr = np.array(y_test)
+
+        for t in thresholds:
+            pred = (y_prob >= t).astype(int)
+            fp = np.sum((pred == 1) & (y_test_arr == 0))
+            fn = np.sum((pred == 0) & (y_test_arr == 1))
+            total_cost_per_flight = (fp * cost_fp + fn * cost_fn) / n_samples
+            costs.append(total_cost_per_flight)
+
+        costs = np.array(costs)
+        min_idx = np.argmin(costs)
+        best_t = thresholds[min_idx]
+        min_cost = costs[min_idx]
+        cost_05 = costs[np.argmin(np.abs(thresholds - 0.5))]
+        savings_pct = ((cost_05 - min_cost) / cost_05 * 100.0) if cost_05 > 0 else 0.0
+
+        res["min_cost_threshold"] = round(float(best_t), 2)
+        res["cost_per_flight_min"] = round(float(min_cost), 2)
+        res["cost_savings_pct"] = round(float(savings_pct), 1)
+
+        color = PALETTE[i % len(PALETTE)]
+        ax.plot(
+            thresholds, costs,
+            linewidth=2.2, color=color,
+            label=f"{res['model']} (Min: ${min_cost:.1f}/vol à t*={best_t:.2f}, -{savings_pct:.1f}%)"
+        )
+        ax.scatter([best_t], [min_cost], color=color, s=70, zorder=5)
+
+    ax.axvline(x=0.5, color="gray", linestyle="--", linewidth=1.5, alpha=0.8, label="Seuil Standard (t = 0.50)")
+    ax.set_title(
+        f"ML-07 | Matrice de Coûts Financiers Aériens & Optimisation du Seuil Décisionnel\n"
+        f"(Coût FP = ${cost_fp:.0f} | Coût FN = ${cost_fn:.0f} — Section 4 & 8 Fiche Projet)",
+        fontweight="bold",
+    )
+    ax.set_xlabel("Seuil de Décision de Classification (τ)")
+    ax.set_ylabel("Coût Moyen par Vol ($ / vol)")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=2, frameon=True)
+    ax.grid(True, linestyle=":", alpha=0.6)
+    fig.tight_layout()
+    save_fig(fig, out, "ml_07_cost_optimization")
+
+
 # =============================================================================
 # 6. XAI — SHAP INTERPRETABILITY
 # =============================================================================
@@ -1410,6 +1479,7 @@ def main() -> None:
             ml_04_threshold_analysis(results, fig_dir)
             ml_05_calibration_curves(results, fig_dir)
             ml_06_benchmark_heatmap(results, fig_dir)
+            ml_07_cost_optimization(results, fig_dir)
 
             # ── SHAP XAI ──────────────────────────────────────────────────────
             if not args.skip_shap:

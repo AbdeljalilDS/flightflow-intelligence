@@ -108,7 +108,7 @@ with st.sidebar:
 
 
 # ===========================================================================
-# En-tête Principal (Header)
+# En-tête Principal (Header) & Télémétrie
 # ===========================================================================
 
 col_h1, col_h2 = st.columns([3, 1])
@@ -118,8 +118,14 @@ with col_h1:
         """
         <h1><span class="live-pulse"></span>FlightFlow Intelligence — Tour de Contrôle</h1>
         <p style="color: #94a3b8; font-size: 1.05rem; margin-top: -10px;">
-        Supervision du flux streaming Kafka CDC • Inférence distribuée Spark MLlib • Restitution décisionnelle
+        Supervision du flux streaming Kafka CDC • Inférence distribuée Spark MLlib • Restitution décisionnelle temps réel
         </p>
+        <div>
+            <span class="telemetry-chip">KAFKA TOPIC: <span>flights-cdc</span></span>
+            <span class="telemetry-chip">MOTEUR: <span>Spark 3.5.0 Streaming</span></span>
+            <span class="telemetry-chip">SINK: <span>PostgreSQL 15</span></span>
+            <span class="telemetry-chip">REGISTRY: <span>MLflow v1.4 (Production)</span></span>
+        </div>
         """,
         unsafe_allow_html=True,
     )
@@ -127,10 +133,10 @@ with col_h1:
 with col_h2:
     st.markdown(
         f"""
-        <div style="background: #111827; border: 1px solid #334155; border-radius: 8px; padding: 10px; text-align: right;">
+        <div style="background: rgba(17, 24, 39, 0.9); border: 1px solid #334155; border-radius: 8px; padding: 12px; text-align: right; box-shadow: 0 4px 12px rgba(0,0,0,0.4);">
             <div style="color: #38bdf8; font-weight: bold; font-size: 0.85rem;">MODÈLE : Production</div>
-            <div style="color: #94a3b8; font-size: 0.75rem;">FlightFlow-DelayClassifier</div>
-            <div style="color: #10b981; font-size: 0.75rem;">Mise à jour : {datetime.now().strftime('%H:%M:%S')}</div>
+            <div style="color: #f1f5f9; font-size: 0.8rem; font-weight: 600;">FlightFlow-DelayClassifier</div>
+            <div style="color: #10b981; font-size: 0.75rem; margin-top: 4px;">● Flux actif : {datetime.now().strftime('%H:%M:%S')}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -268,6 +274,39 @@ with tab_live:
             hide_index=True,
             use_container_width=True,
         )
+
+        # Actions d'exportation et inspection de vol individuel
+        col_exp1, col_exp2 = st.columns([1, 1])
+        with col_exp1:
+            csv_data = display_df.to_csv(index=False).encode("utf-8")
+            st.download_button(
+                label="📥 Exporter la sélection en CSV (Régulation Vols)",
+                data=csv_data,
+                file_name=f"flightflow_predictions_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                mime="text/csv",
+            )
+
+        with st.expander("🔍 Inspecteur de Vol en Direct (Explicabilité & Jauge)"):
+            flight_options = display_df["flight_id"].tolist()
+            if flight_options:
+                target_fid = st.selectbox("Sélectionner un vol à inspecter :", options=flight_options)
+                flight_data = display_df[display_df["flight_id"] == target_fid].iloc[0].to_dict()
+
+                col_insp1, col_insp2 = st.columns([1, 2])
+                with col_insp1:
+                    st.plotly_chart(
+                        cp.plot_risk_gauge(
+                            flight_data["delay_probability"],
+                            title=f"Vol {target_fid} ({flight_data['airline']})",
+                        ),
+                        use_container_width=True,
+                    )
+                with col_insp2:
+                    st.markdown(f"**Route :** `{flight_data['origin_airport']} ➔ {flight_data['destination_airport']}`")
+                    st.markdown(f"**Heure prévue :** `{flight_data['scheduled_departure']:04d}` | **Niveau :** {cp.render_risk_badge(flight_data['risk_level'])}", unsafe_allow_html=True)
+                    st.markdown(f"**Latence Inférence :** `{flight_data['latency_ms']:.1f} ms` | **Inférence à :** `{flight_data['predicted_at']}`")
+                    st.plotly_chart(cp.plot_feature_waterfall(flight_data), use_container_width=True)
+
     else:
         st.info("Aucun vol ne correspond aux critères de filtre sélectionnés.")
 
@@ -276,14 +315,38 @@ with tab_live:
 # Onglet 2 : Réseau Aérien & Carte des Hubs
 # ---------------------------------------------------------------------------
 with tab_map:
+    map_mode = st.radio(
+        "Mode d'Affichage Géographique :",
+        options=["🌐 Vue 3D PyDeck Radar (Arcs WebGL & Hubs)", "🗺️ Vue 2D Cartographique (Projection Albers USA)"],
+        horizontal=True,
+    )
+
     col_m1, col_m2 = st.columns([3, 2])
 
     with col_m1:
-        st.plotly_chart(cp.plot_airport_network_map(df_recent), use_container_width=True)
+        if "3D PyDeck" in map_mode and cp.PYDECK_AVAILABLE:
+            deck = cp.render_pydeck_3d_flight_map(df_recent)
+            if deck is not None:
+                st.pydeck_chart(deck, use_container_width=True)
+            else:
+                st.plotly_chart(cp.plot_airport_network_map(df_recent), use_container_width=True)
+        else:
+            st.plotly_chart(cp.plot_airport_network_map(df_recent), use_container_width=True)
 
     with col_m2:
         df_origins = db.get_origin_risk_breakdown()
         st.plotly_chart(cp.plot_origin_bar(df_origins), use_container_width=True)
+
+        if not df_origins.empty:
+            st.markdown("##### 📍 Synthèse Taux de Congestion par Hub")
+            st.dataframe(
+                df_origins.head(6)[["origin_airport", "total_flights", "delay_rate_pct"]].rename(
+                    columns={"origin_airport": "Hub", "total_flights": "Vols", "delay_rate_pct": "Taux Retard (%)"}
+                ),
+                hide_index=True,
+                use_container_width=True,
+            )
+
 
 
 # ---------------------------------------------------------------------------
@@ -379,24 +442,61 @@ with tab_sim:
         base_rate = 0.15
         if sim_airline in ["WN", "B6", "F9", "NK"]:
             base_rate += 0.12
-        if sim_origin in ["ORD", "ATL", "DFW", "JFK", "EWR"]:
-            base_rate += 0.10
-        if 1600 <= sim_hour <= 1930:
-            base_rate += 0.15  # Heure de pointe du soir
+        elif sim_airline in ["DL", "HA"]:
+            base_rate -= 0.05
 
-        sim_prob = min(0.92, max(0.08, base_rate + (sim_distance / 10000.0)))
+        if sim_origin in ["ORD", "ATL", "DFW", "JFK", "EWR"]:
+            base_rate += 0.11
+        elif sim_origin in ["SLC", "MSP"]:
+            base_rate -= 0.04
+
+        if 1600 <= sim_hour <= 1930:
+            base_rate += 0.14  # Heure de pointe du soir
+        elif 500 <= sim_hour <= 830:
+            base_rate -= 0.05  # Premier vol du matin
+
+        sim_prob = min(0.95, max(0.05, base_rate + (sim_distance / 12000.0)))
         sim_level = "HIGH" if sim_prob >= 0.65 else ("MEDIUM" if sim_prob >= 0.40 else "LOW")
 
-        res_col1, res_col2 = st.columns(2)
+        sim_flight_row = {
+            "airline": sim_airline,
+            "origin_airport": sim_origin,
+            "destination_airport": sim_dest,
+            "scheduled_departure": sim_hour,
+            "distance": sim_distance,
+            "delay_probability": sim_prob,
+            "risk_level": sim_level,
+        }
+
+        res_col1, res_col2 = st.columns([1, 2])
         with res_col1:
-            st.metric("Probabilité de Retard Estimée", f"{sim_prob:.1%}")
-            st.markdown(f"Niveau de Risque : {cp.render_risk_badge(sim_level)}", unsafe_allow_html=True)
+            st.plotly_chart(
+                cp.plot_risk_gauge(sim_prob, title=f"Risque : {sim_airline} {sim_origin}➔{sim_dest}"),
+                use_container_width=True,
+            )
+            st.markdown(f"<div style='text-align: center; margin-top: -10px;'>{cp.render_risk_badge(sim_level)}</div>", unsafe_allow_html=True)
 
         with res_col2:
-            st.markdown("#### 💡 Recommandation Décisionnelle :")
+            st.markdown("#### 💡 Plan d'Action Opérationnel (Régulation Vols) :")
             if sim_level == "HIGH":
-                st.error("🔴 Risque Élevé : Alerter la régulation des pistes, réserver une passerelle tampon et notifier les passagers des correspondances courtes.")
+                st.error(
+                    "🔴 **RISQUE ÉLEVÉ** :\n"
+                    "- Alerter le dispatching des pistes et la passerelle d'embarquement.\n"
+                    "- Allouer une passerelle de secours et réserver un créneau de roulage prioritaire.\n"
+                    "- Déclencher le protocole de reroutage pour les passagers en correspondance critique (<45 min)."
+                )
             elif sim_level == "MEDIUM":
-                st.warning("🟡 Risque Moyen : Surveiller l'encombrement du hub de départ et anticiper les temps de roulage (taxi-out).")
+                st.warning(
+                    "🟡 **RISQUE MOYEN** :\n"
+                    "- Surveiller l'encombrement du taxiway de départ et la file d'attente ATC.\n"
+                    "- Anticiper le refueling et le chargement bagages pour respecter le block time."
+                )
             else:
-                st.success("🟢 Risque Faible : Opération normale, ponctualité nominale attendue.")
+                st.success(
+                    "🟢 **RISQUE FAIBLE** :\n"
+                    "- Vol dans les standards nominaux de ponctualité.\n"
+                    "- Procédures d'embarquement standard sans contrainte prioritaire."
+                )
+
+        st.markdown("---")
+        st.plotly_chart(cp.plot_feature_waterfall(sim_flight_row), use_container_width=True)
