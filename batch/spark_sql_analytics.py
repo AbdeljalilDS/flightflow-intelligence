@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """
 FlightFlow Intelligence — Analyse Batch & Calcul d'Indicateurs sous Spark SQL
 Lit les donnees historisees au format Parquet depuis HDFS, execute des requetes SQL
@@ -10,6 +10,8 @@ FIX : La persistance PostgreSQL utilise desormais Spark JDBC natif au lieu de ps
       Le driver JDBC org.postgresql.Driver est fourni via --jars dans spark-submit.
       Les exceptions critiques remontent correctement et provoquent sys.exit(1).
 """
+
+from __future__ import annotations
 
 import os
 import sys

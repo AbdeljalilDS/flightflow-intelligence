@@ -33,6 +33,7 @@ try:
         col, when, lit, sin, cos, from_json,
         current_timestamp,
     )
+    from pyspark.ml.functions import vector_to_array
     from pyspark.sql.types import (
         StructType, StructField,
         StringType, IntegerType, DoubleType, LongType,
@@ -63,7 +64,7 @@ SINK_TABLE          = "public.flight_predictions"
 SINK_USER           = "postgres"
 SINK_PASSWORD       = "postgres"
 
-CHECKPOINT_DIR      = "/tmp/checkpoints/flightflow_streaming_predict"
+CHECKPOINT_DIR      = "hdfs://hdfs-namenode:9000/checkpoints/flightflow_streaming_predict"
 TRIGGER_INTERVAL    = "15 seconds"
 TWO_PI              = 2.0 * math.pi
 SEPARATOR           = "=" * 70
@@ -73,8 +74,8 @@ HDFS_MODEL_BASE     = "hdfs://hdfs-namenode:9000/models/flightflow"
 HISTORICAL_RATES_FALLBACK = 0.195   # moyenne nationale BTS — utilisée si HDFS indisponible
 
 # Seuils de risque métier (calibrés sur les données BTS 2022)
-THRESHOLD_HIGH   = 0.65   # au-dessus → retard presque certain → alerte gate
-THRESHOLD_MEDIUM = 0.40   # au-dessus → surveiller → informer passagers
+THRESHOLD_HIGH   = 0.75   # au-dessus → retard presque certain → alerte gate
+THRESHOLD_MEDIUM = 0.65   # au-dessus → surveiller → informer passagers
 
 # Schéma des messages Kafka (après SMT ExtractNewRecordState — format plat)
 FLIGHT_SCHEMA = StructType([
@@ -113,7 +114,6 @@ def create_spark_session(master_url: str = "spark://spark-master:7077") -> Spark
         .config("spark.hadoop.fs.defaultFS",    "hdfs://hdfs-namenode:9000")
         # Streaming
         .config("spark.streaming.stopGracefullyOnShutdown", "true")
-        .config("spark.sql.streaming.checkpointLocation", CHECKPOINT_DIR)
     )
     if master_url and master_url != "auto":
         builder = builder.master(master_url)
@@ -123,6 +123,21 @@ def create_spark_session(master_url: str = "spark://spark-master:7077") -> Spark
 # ---------------------------------------------------------------------------
 # Feature Engineering (IDENTIQUE au training — pas de dérive de features)
 # ---------------------------------------------------------------------------
+
+def load_best_model_info(spark, hdfs_model_base: str) -> tuple:
+    """Charge le nom du meilleur modele et son seuil optimal depuis HDFS."""
+    try:
+        path = f"{hdfs_model_base}/thresholds/latest"
+        df = spark.read.parquet(path)
+        row = df.first()
+        if row:
+            model_name = str(row["model_name"])
+            thr = float(row["optimal_threshold"])
+            print(f"  [HDFS] Modele optimal : {model_name} | Seuil : {thr:.4f}")
+            return model_name, thr
+    except Exception as e:
+        print(f"  [WARN] Info modele introuvable ({e}), fallback GBTClassifier/0.5")
+    return "GBTClassifier", 0.5
 
 def load_historical_rates(spark, hdfs_model_base: str) -> tuple:
     """
@@ -162,7 +177,7 @@ def build_streaming_features(df, airline_rates=None, origin_rates=None):
       au code utilisé lors de l'entraînement. Toute divergence crée
       un 'training-serving skew' qui dégrade silencieusement le modèle.
 
-    Les taux historiques (hist_airline_delay_rate, hist_origin_delay_rate)
+    Les taux historiques (airline_delay_rate, origin_delay_rate)
     sont chargés depuis HDFS (sauvegardés à la fin de train_spark_ml.py)
     via broadcast join — ZÉRO constante codée en dur.
     Fallback : moyenne nationale 0.195 si HDFS indisponible.
@@ -193,36 +208,39 @@ def build_streaming_features(df, airline_rates=None, origin_rates=None):
         .withColumn("estimated_speed_mph",
             col("distance") / (col("scheduled_time") / 60.0)
         )
+        .withColumn("distance_x_evening",
+            when(dep_hour >= 18, col("distance")).otherwise(lit(0.0))
+        )
     )
 
     # Broadcast join des taux historiques réels (depuis HDFS)
     if airline_rates is not None:
         global_airline_rate = (
             airline_rates
-            .agg(F.avg("hist_airline_delay_rate"))
+            .agg(F.avg("airline_delay_rate"))
             .collect()[0][0] or HISTORICAL_RATES_FALLBACK
         )
         df = (
             df
             .join(F.broadcast(airline_rates), on="airline", how="left")
-            .fillna({"hist_airline_delay_rate": global_airline_rate})
+            .fillna({"airline_delay_rate": global_airline_rate})
         )
     else:
-        df = df.withColumn("hist_airline_delay_rate", lit(HISTORICAL_RATES_FALLBACK))
+        df = df.withColumn("airline_delay_rate", lit(HISTORICAL_RATES_FALLBACK))
 
     if origin_rates is not None:
         global_origin_rate = (
             origin_rates
-            .agg(F.avg("hist_origin_delay_rate"))
+            .agg(F.avg("origin_delay_rate"))
             .collect()[0][0] or HISTORICAL_RATES_FALLBACK
         )
         df = (
             df
             .join(F.broadcast(origin_rates), on="origin_airport", how="left")
-            .fillna({"hist_origin_delay_rate": global_origin_rate})
+            .fillna({"origin_delay_rate": global_origin_rate})
         )
     else:
-        df = df.withColumn("hist_origin_delay_rate", lit(HISTORICAL_RATES_FALLBACK))
+        df = df.withColumn("origin_delay_rate", lit(HISTORICAL_RATES_FALLBACK))
 
     return df
 
@@ -245,10 +263,35 @@ def make_write_batch(jdbc_url: str, jdbc_props: dict):
             print(f"  [STREAM] Batch #{batch_id} : vide, skip.")
             return
 
-        print(f"  [STREAM] Batch #{batch_id} : {n} prédiction(s) → {SINK_TABLE}")
+        print(f"  [STREAM] Batch #{batch_id} : {n} prediction(s) -> {SINK_TABLE}")
+
+        # Anti-join : ne garder que les flight_id pas encore en base
+        try:
+            existing_ids = (
+                batch_df.sparkSession.read
+                .format("jdbc")
+                .option("url",      jdbc_url)
+                .option("dbtable",  f"(SELECT flight_id FROM {SINK_TABLE}) AS existing")
+                .option("user",     jdbc_props["user"])
+                .option("password", jdbc_props["password"])
+                .option("driver",   jdbc_props["driver"])
+                .load()
+            )
+            new_df = batch_df.join(existing_ids, on="flight_id", how="left_anti")
+            new_n  = new_df.count()
+        except Exception as exc:
+            print(f"  [STREAM] Batch #{batch_id} : anti-join echoue ({exc}), append direct.")
+            new_df, new_n = batch_df, n
+
+        if new_n == 0:
+            print(f"  [STREAM] Batch #{batch_id} : {n} predictions, toutes deja presentes, skip.")
+            return
+
+        if new_n < n:
+            print(f"  [STREAM] Batch #{batch_id} : {n} predictions, {n-new_n} doublons ignores, {new_n} nouvelles")
 
         (
-            batch_df.write
+            new_df.write
             .mode("append")
             .format("jdbc")
             .option("url",      jdbc_url)
@@ -258,7 +301,7 @@ def make_write_batch(jdbc_url: str, jdbc_props: dict):
             .option("driver",   jdbc_props["driver"])
             .save()
         )
-        print(f"  [STREAM] Batch #{batch_id} : ✅ persisté dans {SINK_TABLE}")
+        print(f"  [STREAM] Batch #{batch_id} : OK {new_n} nouvelles predictions dans {SINK_TABLE}")
 
     return write_batch_to_postgres
 
@@ -297,25 +340,24 @@ def main() -> None:
     # --- 1. Chargement du modèle depuis MLflow Registry ---
     print(f"\n[1/4] Chargement du modèle depuis MLflow Registry...")
     mlflow.set_tracking_uri(args.mlflow_uri)
-    model_uri = f"models:/{REGISTERED_MODEL}/{args.model_stage}"
-
-    try:
-        loaded_model = mlflow.spark.load_model(model_uri)
-        print(f"  [OK] Modèle chargé : {model_uri}")
-    except Exception as exc:
-        print(
-            f"\n[ERREUR CRITIQUE] Modèle introuvable dans MLflow Registry : {exc}\n"
-            f"  URI tentée : {model_uri}\n"
-            f"  => Lancez d'abord 'make week3-train' pour entraîner et enregistrer le modèle.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    # --- 2. Session Spark ---
+    # --- 1. Session Spark (creee AVANT le chargement du modele) ---
     spark = create_spark_session(master_url=args.master)
     spark.sparkContext.setLogLevel("WARN")
 
-    # --- 3. Chargement des taux historiques depuis HDFS (élimine le training-serving skew) ---
+    # --- 2. Chargement du nom du meilleur modele et de son seuil optimal ---
+    BEST_MODEL_NAME, OPTIMAL_THRESHOLD = load_best_model_info(spark, args.hdfs_model_base)
+
+    # --- 3. Chargement du modele (MLflow puis fallback HDFS) ---
+    model_uri = f"models:/{REGISTERED_MODEL}/{args.model_stage}"
+
+    # BYPASS MLflow : chargement direct depuis HDFS (rapide et fiable)
+    from pyspark.ml import PipelineModel
+    hdfs_fallback = f"{args.hdfs_model_base}/{BEST_MODEL_NAME}/latest"
+    print(f"  [INFO] Chargement direct depuis HDFS (bypass MLflow)...")
+    loaded_model = PipelineModel.load(hdfs_fallback)
+    print(f"  [OK] Modele charge depuis HDFS : {hdfs_fallback}")
+
+    # --- 4. Chargement des taux historiques depuis HDFS (elimine le training-serving skew) ---
     print(f"\n[2/5] Chargement des taux historiques depuis HDFS...")
     airline_rates, origin_rates = load_historical_rates(spark, args.hdfs_model_base)
 
@@ -344,7 +386,7 @@ def main() -> None:
             col("flight_id").isNotNull() &
             col("airline").isNotNull() &
             col("scheduled_departure").isNotNull() &
-            (col("__op") != "d")
+            (col("__op").isNull() | (col("__op") != "d"))
         )
     )
 
@@ -378,12 +420,12 @@ def main() -> None:
             col("destination_airport"),
             col("scheduled_departure"),
             # Probabilité d'être retardé (classe 1)
-            col("probability").getItem(1).alias("delay_probability"),
+            vector_to_array(col("probability"))[1].alias("delay_probability"),
             # Prédiction binaire (0/1)
-            col("prediction").cast(IntegerType()).alias("predicted_is_delayed"),
+            when(vector_to_array(col("probability"))[1] >= lit(OPTIMAL_THRESHOLD), 1).otherwise(0).cast(IntegerType()).alias("predicted_is_delayed"),
             # Niveau de risque métier
-            when(col("probability").getItem(1) >= THRESHOLD_HIGH,   "HIGH")
-            .when(col("probability").getItem(1) >= THRESHOLD_MEDIUM, "MEDIUM")
+            when(vector_to_array(col("probability"))[1] >= THRESHOLD_HIGH,   "HIGH")
+            .when(vector_to_array(col("probability"))[1] >= THRESHOLD_MEDIUM, "MEDIUM")
             .otherwise("LOW").alias("risk_level"),
             # Métadonnées du modèle
             lit(REGISTERED_MODEL).alias("model_name"),

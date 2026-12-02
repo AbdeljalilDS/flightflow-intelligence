@@ -67,3 +67,16 @@ spark-warehouse/
 *.out
 *.synctex.gz
 *.toc
+
+# Backups manuels et artefacts
+*.bak
+*.bak_*
+*.bak.*
+_backup_*/
+review_export.txt
+simulator.err
+streaming.err
+docs/eda_run_log.txt
+training*.log
+streaming.log
+simulator.log

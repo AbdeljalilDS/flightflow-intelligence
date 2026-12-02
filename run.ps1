@@ -114,13 +114,13 @@ switch ($Command.ToLower()) {
         docker exec spark-master /opt/spark/bin/spark-submit `
             --master spark://spark-master:7077 `
             --driver-memory 1g `
-            --executor-memory 1g `
+            --executor-memory 512m `
             --conf spark.sql.shuffle.partitions=8 `
             --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
             --packages ml.dmlc:xgboost4j-spark_2.12:2.0.3,com.microsoft.azure:synapseml_2.12:0.11.4 `
             --repositories https://mmlspark.azureedge.net/maven `
             /opt/spark/project/batch/train_spark_ml.py `
-            --hdfs-path hdfs://hdfs-namenode:9000/flightflow/parquet `
+            --hdfs-path hdfs://hdfs-namenode:9000/data/raw/flights `
             --hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow `
             --mlflow-uri http://mlflow-server:5000 `
             --cv-folds 3
@@ -132,11 +132,11 @@ switch ($Command.ToLower()) {
         docker exec spark-master /opt/spark/bin/spark-submit `
             --master spark://spark-master:7077 `
             --driver-memory 1g `
-            --executor-memory 1g `
+            --executor-memory 512m `
             --conf spark.sql.shuffle.partitions=4 `
             --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
             /opt/spark/project/batch/train_spark_ml.py `
-            --hdfs-path hdfs://hdfs-namenode:9000/flightflow/parquet `
+            --hdfs-path hdfs://hdfs-namenode:9000/data/raw/flights `
             --hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow `
             --mlflow-uri http://mlflow-server:5000 `
             --skip-cv
@@ -151,8 +151,8 @@ switch ($Command.ToLower()) {
             --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.7.3 `
             /opt/spark/project/streaming/predict_streaming.py `
             --mlflow-uri http://mlflow-server:5000 `
-            --kafka-brokers kafka:9092 `
-            --kafka-topic flights.public.departures
+            --kafka-servers kafka:29092 `
+            --topic flight_cdc.public.flight_departures
     }
     "week3-demo" {
         Write-Host "Executing FlightFlow Intelligence Week 3 Milestone Demo..." -ForegroundColor Green

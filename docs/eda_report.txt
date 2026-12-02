@@ -1,0 +1,36 @@
+======================================================================
+FLIGHTFLOW INTELLIGENCE — WEEK 3 EDA + ML REPORT
+======================================================================
+
+Dataset: 100,000 rows × 19 columns
+Sample size cap: 100,000
+Temporal split: days ≤ 24 → TRAIN | days > 24 → TEST
+
+TARGET DISTRIBUTION
+----------------------------------------
+  On-Time: 77,893 (77.9%)
+  Delayed: 22,107 (22.1%)
+  Imbalance ratio: 3.5:1
+
+FEATURE ENGINEERING
+----------------------------------------
+  Leakage columns EXCLUDED: NAS_DELAY, WEATHER_DELAY, ARR_DELAY, DEP_DELAY, CARRIER_DELAY
+  Engineered features: 13
+  Cyclical encoding: DEP_HOUR, DAY_OF_WEEK, MONTH
+  Frequency encoding: UNIQUE_CARRIER, ORIGIN, DEST
+
+ML BENCHMARK RESULTS
+----------------------------------------
+  GradientBoosting          | ROC-AUC=0.5852 | PR-AUC=0.1925 | F1*=0.2834 | Thr=0.16
+  XGBoost                   | ROC-AUC=0.5678 | PR-AUC=0.1804 | F1*=0.2731 | Thr=0.22
+  LogisticRegression        | ROC-AUC=0.5575 | PR-AUC=0.1804 | F1*=0.2679 | Thr=0.25
+  LightGBM                  | ROC-AUC=0.5524 | PR-AUC=0.1792 | F1*=0.2698 | Thr=0.33
+  RandomForest              | ROC-AUC=0.5518 | PR-AUC=0.1712 | F1*=0.2665 | Thr=0.29
+
+BEST MODEL: GradientBoosting
+  ROC-AUC=0.5852
+  PR-AUC=0.1925
+  F1 at optimal threshold=0.2834
+  Optimal threshold=0.16
+  Brier score=0.1354
+  TP=2,568 | FP=12,140 | FN=845 | TN=7,101

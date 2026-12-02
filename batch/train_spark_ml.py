@@ -141,7 +141,7 @@ def create_spark_session(master_url: str = "spark://spark-master:7077") -> Spark
         SparkSession.builder
         .appName("FlightFlow-SparkML-5Models-Semaine3")
         .config("spark.driver.memory",                 "1g")
-        .config("spark.executor.memory",               "1g")
+        .config("spark.executor.memory", "512m")
         .config("spark.executor.cores",                "2")
         .config("spark.sql.shuffle.partitions",        "8")
         .config("spark.hadoop.fs.defaultFS",           "hdfs://hdfs-namenode:9000")

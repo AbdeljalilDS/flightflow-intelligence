@@ -1,5 +1,5 @@
-# ==============================================================================
-# FlightFlow Intelligence — Automation Makefile
+﻿# ==============================================================================
+# FlightFlow Intelligence â€” Automation Makefile
 # ==============================================================================
 
 .PHONY: help up down status logs clean data register-cdc simulate verify-stream health \
@@ -9,7 +9,7 @@
         week4-stream week4-dashboard week4-fault-tolerance week4-demo week4-test
 
 help:
-	@echo "FlightFlow Intelligence — Available Commands:"
+	@echo "FlightFlow Intelligence â€” Available Commands:"
 	@echo "  make up                 Start the entire 12-container cluster in background"
 	@echo "  make down               Stop and teardown containers"
 	@echo "  make status             Show running container status"
@@ -86,7 +86,7 @@ week2-demo:
 	python batch/demo_week2.py
 
 # ==============================================================================
-# SEMAINE 3 — ML Pipeline + XAI + Streaming
+# SEMAINE 3 â€” ML Pipeline + XAI + Streaming
 # ==============================================================================
 
 week3-eda:
@@ -97,8 +97,8 @@ week3-eda:
 		--sample-size 100000 \
 		--shap-samples 2000
 
-# Entraînement COMPLET : 5 modèles + CrossValidator + MLflow + HDFS (NOTE FINALE)
-# XGBoost (xgboost4j-spark) + LightGBM (SynapseML) chargés dynamiquement
+# EntraÃ®nement COMPLET : 5 modÃ¨les + CrossValidator + MLflow + HDFS (NOTE FINALE)
+# XGBoost (xgboost4j-spark) + LightGBM (SynapseML) chargÃ©s dynamiquement
 week3-train:
 	@echo "Spark ML Training : LR + RF + GBT + XGBoost + LightGBM + CrossValidator [NOTE FINALE]"
 	docker exec spark-master /opt/spark/bin/spark-submit \
@@ -110,14 +110,14 @@ week3-train:
 		--packages ml.dmlc:xgboost4j-spark_2.12:2.0.3,com.microsoft.azure:synapseml_2.12:0.11.4 \
 		--repositories https://mmlspark.azureedge.net/maven \
 		/opt/spark/project/batch/train_spark_ml.py \
-		--hdfs-path hdfs://hdfs-namenode:9000/flightflow/parquet \
+		--hdfs-path hdfs://hdfs-namenode:9000/data/raw/flights \
 		--hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow \
 		--mlflow-uri http://mlflow-server:5000 \
 		--cv-folds 3
 
-# Entraînement RAPIDE sans CrossValidator, sans XGB/LGB (démo 3 modèles MLlib)
+# EntraÃ®nement RAPIDE sans CrossValidator, sans XGB/LGB (dÃ©mo 3 modÃ¨les MLlib)
 week3-train-fast:
-	@echo "Spark ML Training (mode DEMO — 3 modèles MLlib, sans CrossValidator) ..."
+	@echo "Spark ML Training (mode DEMO â€” 3 modÃ¨les MLlib, sans CrossValidator) ..."
 	docker exec spark-master /opt/spark/bin/spark-submit \
 		--master spark://spark-master:7077 \
 		--driver-memory 1g \
@@ -125,7 +125,7 @@ week3-train-fast:
 		--conf spark.sql.shuffle.partitions=4 \
 		--conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 \
 		/opt/spark/project/batch/train_spark_ml.py \
-		--hdfs-path hdfs://hdfs-namenode:9000/flightflow/parquet \
+		--hdfs-path hdfs://hdfs-namenode:9000/data/raw/flights \
 		--hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow \
 		--mlflow-uri http://mlflow-server:5000 \
 		--skip-cv
@@ -147,12 +147,12 @@ week3-demo:
 	@echo "Running FlightFlow Intelligence Week 3 Milestone Demo..."
 	python batch/demo_week3.py
 
-# Tests unitaires (sans cluster Spark — environnement local)
+# Tests unitaires (sans cluster Spark â€” environnement local)
 week3-test-unit:
 	@echo "=== Running pure unit tests (no Spark cluster required) ==="
 	python -m pytest tests/ -v --tb=short -m "unit" --no-header
 
-# Tests d'intégration Spark (SparkSession local[2] — aucun cluster requis)
+# Tests d'intÃ©gration Spark (SparkSession local[2] â€” aucun cluster requis)
 week3-test-spark:
 	@echo "=== Running all tests including Spark integration (local[2]) ==="
 	python -m pytest tests/ -v --tb=short --no-header
@@ -161,7 +161,7 @@ week3-test-spark:
 week3-test: week3-test-spark
 
 # ==============================================================================
-# SEMAINE 4 — Structured Streaming + Restitution + Dashboard Streamlit
+# SEMAINE 4 â€” Structured Streaming + Restitution + Dashboard Streamlit
 # ==============================================================================
 
 week4-stream:

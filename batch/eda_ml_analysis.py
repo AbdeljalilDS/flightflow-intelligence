@@ -103,7 +103,7 @@ def load_data(data_dir: Path, sample_size: int) -> pd.DataFrame:
     Applies a deterministic sample to cap memory usage.
     """
     parquet_files = sorted(data_dir.glob("**/*.parquet"))
-    csv_files = sorted(data_dir.glob("**/*.csv"))
+    csv_files = sorted([f for f in data_dir.glob("**/*.csv") if f.name.startswith("flights_")])
 
     if parquet_files:
         log.info("Loading %d Parquet files from %s …", len(parquet_files), data_dir)
@@ -138,6 +138,7 @@ def load_data(data_dir: Path, sample_size: int) -> pd.DataFrame:
     else:
         log.info("Dataset size: %d rows.", len(df))
 
+    df = _normalize_columns(df)
     return df
 
 
@@ -185,6 +186,33 @@ def _generate_synthetic(n: int = 50_000) -> pd.DataFrame:
         "ARR_DELAY": arr_delay.round(1),
         "IS_DELAY": is_delay,
     })
+    return df
+
+
+def _normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalize preprocessed snake_case schema to BTS raw format."""
+    rename_map = {
+        "airline": "UNIQUE_CARRIER",
+        "origin_airport": "ORIGIN",
+        "destination_airport": "DEST",
+        "scheduled_departure": "CRS_DEP_TIME",
+        "scheduled_time": "CRS_ELAPSED_TIME",
+        "distance": "DISTANCE",
+        "arrival_delay": "ARR_DELAY",
+        "is_delayed": "IS_DELAY",
+        "day": "DAY_OF_MONTH",
+        "day_of_week": "DAY_OF_WEEK",
+        "month": "MONTH",
+    }
+    existing = {k: v for k, v in rename_map.items() if k in df.columns}
+    if existing:
+        df = df.rename(columns=existing)
+        log.info("Normalized %d columns to BTS schema.", len(existing))
+    for opt in ["TAXI_OUT", "DEP_DELAY", "CARRIER_DELAY", "WEATHER_DELAY", "NAS_DELAY"]:
+        if opt not in df.columns:
+            df[opt] = 0.0
+    if "IS_DELAY" in df.columns:
+        df["IS_DELAY"] = df["IS_DELAY"].astype(int)
     return df
 
 

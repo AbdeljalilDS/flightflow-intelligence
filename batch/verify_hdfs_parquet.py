@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """
 FlightFlow Intelligence — Verification & Audit du Stockage HDFS Parquet
 Verifie la presence, le partitionnement, la compression Snappy et la replication a 2
@@ -99,8 +99,8 @@ def verify_hdfs_storage(hdfs_dir: str = "/data/raw/flights") -> bool:
     # CHECK 3 : Fichiers .parquet effectivement presents dans HDFS
     # ------------------------------------------------------------------
     print(f"\n{BLUE}[3/4] Verification du format de stockage (Apache Parquet + Snappy){RESET}")
-    code, out, _ = run_cmd(f"docker exec hdfs-namenode hdfs dfs -find {hdfs_dir} -name '*.parquet'")
-    parquet_files = [f for f in out.splitlines() if f.strip().endswith(".parquet")] if code == 0 else []
+    code, out, _ = run_cmd(f"docker exec hdfs-namenode hdfs dfs -ls -R {hdfs_dir}")
+    parquet_files = [l for l in out.splitlines() if l.strip().endswith(".parquet")] if code == 0 else []
 
     if parquet_files:
         print(f"  {GREEN}[OK]{RESET} {len(parquet_files)} fichier(s) .parquet detecte(s) dans HDFS.")
