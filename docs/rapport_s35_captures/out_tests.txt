@@ -1,0 +1,14 @@
+============================= test session starts ==============================
+platform linux -- Python 3.8.10, pytest-8.3.5, pluggy-1.5.0
+rootdir: /opt/spark/project
+configfile: pytest.ini
+plugins: mock-3.14.1
+collected 87 items
+
+tests/test_eda.py ssssssssssssssssss                                     [ 20%]
+tests/test_feature_engineering.py ................                       [ 39%]
+tests/test_pipeline.py ...........                                       [ 51%]
+tests/test_streaming.py ......................................           [ 95%]
+tests/test_train_serving_parity.py ....                                  [100%]
+
+================== 69 passed, 18 skipped in 476.69s (0:07:56) ==================

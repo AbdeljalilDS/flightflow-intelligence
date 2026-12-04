@@ -114,6 +114,13 @@ services:
       KEY_CONVERTER_SCHEMAS_ENABLE: "false"
       VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
       KAFKA_HEAP_OPTS: "-Xmx256m -Xms128m"
+      # Un seul worker Connect : apres une perte breve du coordinateur Kafka (charge),
+      # le worker revient sous un nouvel id et, par defaut, Connect attend 5 min
+      # (scheduled.rebalance.max.delay.ms) avant de reattribuer le connecteur -> UNASSIGNED.
+      # On reattribue immediatement et on tolere des pauses plus longues.
+      CONNECT_SCHEDULED_REBALANCE_MAX_DELAY_MS: "0"
+      CONNECT_SESSION_TIMEOUT_MS: "30000"
+      CONNECT_HEARTBEAT_INTERVAL_MS: "3000"
     ports:
       - "8083:8083"
     healthcheck:

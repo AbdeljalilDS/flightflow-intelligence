@@ -1,0 +1,40 @@
+========================================================================
+  FlightFlow Intelligence - Audit du cluster
+========================================================================
+
+== 1. Conteneurs Docker ==
+      [OK]  conteneur postgres-source                 Up 3 hours (healthy)
+      [OK]  conteneur zookeeper                       Up 3 hours
+      [OK]  conteneur kafka                           Up 3 hours (healthy)
+      [OK]  conteneur debezium-connect                Up 25 minutes (healthy)
+      [OK]  conteneur hdfs-namenode                   Up 3 hours (healthy)
+      [OK]  conteneur hdfs-datanode-1                 Up 3 hours (healthy)
+      [OK]  conteneur hdfs-datanode-2                 Up 3 hours (healthy)
+      [OK]  conteneur spark-master                    Up 3 hours
+      [OK]  conteneur spark-worker-1                  Up 3 hours
+      [OK]  conteneur spark-worker-2                  Up 3 hours
+      [OK]  conteneur mlflow-server                   Up 3 hours
+      [OK]  conteneur postgres-sink                   Up 3 hours (healthy)
+
+== 2. HDFS ==
+      [OK]  NameNode accessible                       state=active
+      [OK]  DataNodes actifs                          attendu=2, trouve=2
+
+== 3. Spark ==
+      [OK]  Spark Master accessible                   2/2 workers ALIVE
+      [OK]  Workers ALIVE = 2                         trouve=2
+
+== 4. Debezium ==
+      [OK]  connecteur flight-cdc-connector           connector=RUNNING, task=RUNNING
+
+== 5. Kafka ==
+      [OK]  topic flight_cdc.public.flight_departures  6 topics au total
+      [OK]  messages dans le topic                    offset max cumule=58193
+
+== 6. PostgreSQL Sink ==
+      [OK]  table flight_predictions                  presente
+      [OK]  table batch_kpis                          presente
+
+========================================================================
+  Resultat : 21/21 controles OK
+========================================================================

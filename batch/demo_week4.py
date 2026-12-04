@@ -98,7 +98,7 @@ def run_demo() -> None:
     # -----------------------------------------------------------------------
     print_step(3, total_steps, "Contrôle du Pipeline Streaming & Tolérance aux Pannes")
     print("  • Trigger Interval : 15 secondes (Micro-Batch)")
-    print("  • Checkpoint Location : /tmp/checkpoints/flightflow_streaming_predict")
+    print("  • Checkpoint Location : hdfs:///checkpoints/flightflow_streaming_v2")
     print("  • Anti-Data Leakage : Variables post-départ exclues (Strictement pre-flight)")
     print("  • Élimination du Skew : Taux historiques diffusés par Broadcast Join HDFS")
     print(f"  {GREEN}✅ Configuration du job Structured Streaming conforme aux exigences.{RESET}")

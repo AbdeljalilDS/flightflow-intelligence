@@ -85,6 +85,7 @@ switch ($Command.ToLower()) {
             --master spark://spark-master:7077 `
             --driver-memory 512m --executor-memory 512m `
             --conf spark.sql.shuffle.partitions=4 `
+            --packages org.postgresql:postgresql:42.7.3 `
             /opt/spark/project/batch/spark_sql_analytics.py
     }
     "week2-verify-hdfs" {
@@ -109,8 +110,23 @@ switch ($Command.ToLower()) {
             --shap-samples 2000
     }
     "week3-train" {
-        # 5 modèles : LR + RF + GBT + XGBoost + LightGBM + CrossValidator (note finale)
-        Write-Host "Spark ML : 5 Modeles (LR+RF+GBT+XGBoost+LightGBM) + CrossValidator + MLflow" -ForegroundColor Green
+        # Modele final : 3 techniques (LR, RF, GBT) + tuning CrossValidator d'une technique + MLflow
+        Write-Host "Spark ML v2 : LR + RF + GBT, split temporel, tuning CrossValidator, MLflow [NOTE FINALE]" -ForegroundColor Green
+        docker exec spark-master /opt/spark/bin/spark-submit `
+            --master spark://spark-master:7077 `
+            --driver-memory 1g `
+            --executor-memory 512m `
+            --conf spark.sql.shuffle.partitions=8 `
+            --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
+            --conf spark.hadoop.dfs.replication=2 `
+            /opt/spark/project/batch/train_spark_ml_v2.py `
+            --hdfs-path hdfs://hdfs-namenode:9000/data/raw/flights `
+            --hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow `
+            --mlflow-uri http://mlflow-server:5000 `
+            --cv-folds 3
+    }
+    "week3-train-v1" {
+        # Ancienne version (5 modeles dont XGBoost/LightGBM) conservee pour reference
         docker exec spark-master /opt/spark/bin/spark-submit `
             --master spark://spark-master:7077 `
             --driver-memory 1g `
@@ -148,6 +164,8 @@ switch ($Command.ToLower()) {
             --driver-memory 512m `
             --executor-memory 512m `
             --conf spark.sql.shuffle.partitions=2 `
+            --conf spark.cores.max=2 --conf spark.executor.cores=2 `
+            --conf spark.hadoop.dfs.replication=2 `
             --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.7.3 `
             /opt/spark/project/streaming/predict_streaming.py `
             --mlflow-uri http://mlflow-server:5000 `
@@ -181,6 +199,8 @@ switch ($Command.ToLower()) {
             --executor-memory 512m `
             --conf spark.sql.shuffle.partitions=4 `
             --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
+            --conf spark.cores.max=2 --conf spark.executor.cores=2 `
+            --conf spark.hadoop.dfs.replication=2 `
             --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.7.3 `
             /opt/spark/project/streaming/predict_streaming.py `
             --mlflow-uri http://mlflow-server:5000 `
@@ -193,7 +213,7 @@ switch ($Command.ToLower()) {
     }
     "week4-fault-tolerance" {
         Write-Host "Running Streaming Fault-Tolerance and Checkpoint Recovery Audit..." -ForegroundColor Cyan
-        python streaming/verify_fault_tolerance.py
+        python streaming/verify_fault_tolerance.py --min-day 25
     }
     "week4-demo" {
         Write-Host "Executing FlightFlow Intelligence Week 4 End-to-End Milestone Demo..." -ForegroundColor Green

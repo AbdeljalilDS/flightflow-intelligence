@@ -104,7 +104,7 @@ with st.sidebar:
     max_rows = st.slider("Nombre de vols affichés", min_value=20, max_value=200, value=50, step=10)
 
     st.markdown("---")
-    st.caption("FlightFlow v1.4 • Pipeline MLlib & Spark Streaming")
+    st.caption("FlightFlow • Pipeline Spark ML & Structured Streaming")
 
 
 # ===========================================================================
@@ -121,10 +121,10 @@ with col_h1:
         Supervision du flux streaming Kafka CDC • Inférence distribuée Spark MLlib • Restitution décisionnelle temps réel
         </p>
         <div>
-            <span class="telemetry-chip">KAFKA TOPIC: <span>flights-cdc</span></span>
+            <span class="telemetry-chip">KAFKA TOPIC: <span>flight_cdc.public.flight_departures</span></span>
             <span class="telemetry-chip">MOTEUR: <span>Spark 3.5.0 Streaming</span></span>
             <span class="telemetry-chip">SINK: <span>PostgreSQL 15</span></span>
-            <span class="telemetry-chip">REGISTRY: <span>MLflow v1.4 (Production)</span></span>
+            <span class="telemetry-chip">REGISTRY: <span>MLflow FlightFlow-DelayClassifier (Production)</span></span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -191,13 +191,15 @@ with c3:
     )
 
 with c4:
-    lat = kpis['avg_latency_ms']
+    lat = kpis.get('recent_median_latency_ms')
+    if lat is None or lat != lat:  # absent (mode demo) ou NaN
+        lat = kpis['avg_latency_ms']
     st.markdown(
         f"""
         <div class="metric-card">
-            <div class="metric-label">Délai Observé (SLA)</div>
-            <div class="metric-value" style="color: {cp.COLOR_SECONDARY};">{lat:.1f} <span style="font-size: 1.1rem;">ms</span></div>
-            <div class="metric-sub" style="color: #10b981;">Bout-en-bout : Source → Sink</div>
+            <div class="metric-label">Latence Source → Sink</div>
+            <div class="metric-value" style="color: {cp.COLOR_SECONDARY};">{lat/1000:.1f} <span style="font-size: 1.1rem;">s</span></div>
+            <div class="metric-sub" style="color: #10b981;">Médiane des 300 derniers vols (moy. globale {kpis['avg_latency_ms']/1000:.0f} s)</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -409,7 +411,7 @@ with tab_mlops:
     st.markdown(
         """
         > **Protocole de Reprise Validé** :
-        > 1. Les micro-batches sont validés via le répertoire de checkpointing (`/tmp/checkpoints/flightflow_streaming_predict`).
+        > 1. Les micro-batches sont validés via le répertoire de checkpointing (`hdfs:///checkpoints/flightflow_streaming_v2`).
         > 2. En cas de coupure brutale du driver Spark (`kill -9`), les offsets non acquittés restent conservés dans Kafka.
         > 3. Au redémarrage, Spark Structured Streaming recharge le journal de métadonnées et reprend le flux
         >    à l'exact offset sans saut de message ni doublon dans PostgreSQL Sink.

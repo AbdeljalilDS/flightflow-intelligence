@@ -225,8 +225,8 @@ def save_kpis_to_postgres_jdbc(
     Utilise mode 'append' + logique upsert cote PostgreSQL via une table temporaire
     pour respecter la contrainte PRIMARY KEY (kpi_date, dimension_type, dimension_key).
 
-    Prerequis : le driver JDBC doit etre passe a spark-submit via --jars :
-      --jars /opt/spark/project/libs/postgresql-42.7.3.jar
+    Prerequis : le driver JDBC doit etre passe a spark-submit :
+      --packages org.postgresql:postgresql:42.7.3
     """
     print(f"\n[2/3] Persistance des KPIs via Spark JDBC → postgresql://{user}@{host}:{port}/{db}")
 
@@ -269,8 +269,11 @@ def save_kpis_to_postgres_jdbc(
         .mode("overwrite") \
         .jdbc(url=jdbc_url, table=f"public.{staging_table}", properties=jdbc_props)
 
-    # Upsert staging -> batch_kpis via JDBC (requete SQL executee cote PostgreSQL)
-    upsert_sql = f"""(
+    # Upsert staging -> batch_kpis, execute cote PostgreSQL par une connexion JDBC
+    # ouverte depuis le driver Spark (le pilote PostgreSQL est charge via --packages).
+    # (L'ancienne version appelait "docker exec" depuis le conteneur Spark, ou docker
+    #  n'existe pas : l'upsert n'etait jamais applique.)
+    upsert_sql = f"""
         INSERT INTO public.batch_kpis
             (kpi_date, dimension_type, dimension_key,
              total_flights, delayed_count, delay_rate, avg_arrival_delay)
@@ -285,35 +288,23 @@ def save_kpis_to_postgres_jdbc(
             delay_rate       = EXCLUDED.delay_rate,
             avg_arrival_delay= EXCLUDED.avg_arrival_delay,
             created_at       = NOW()
-    ) AS upsert_result"""
-
-    # Pour executer du SQL arbitraire via JDBC, on utilise un DataFrame vide
-    # avec l'option query (Spark >= 3.0 supporte dbtable avec sous-requete)
-    # Ici on passe par une connexion JDBC directe via le driver disponible
+    """
+    conn = None
     try:
-        import subprocess
-        upsert_cmd = (
-            f"docker exec postgres-sink psql -U {user} -d {db} -c \""
-            f"INSERT INTO public.batch_kpis "
-            f"  (kpi_date, dimension_type, dimension_key, total_flights, delayed_count, delay_rate, avg_arrival_delay) "
-            f"SELECT kpi_date::DATE, dimension_type, dimension_key, total_flights, delayed_count, delay_rate, avg_arrival_delay "
-            f"FROM public.{staging_table} "
-            f"ON CONFLICT (kpi_date, dimension_type, dimension_key) DO UPDATE SET "
-            f"  total_flights=EXCLUDED.total_flights, delayed_count=EXCLUDED.delayed_count, "
-            f"  delay_rate=EXCLUDED.delay_rate, avg_arrival_delay=EXCLUDED.avg_arrival_delay, "
-            f"  created_at=NOW();\""
-        )
-        result = subprocess.run(upsert_cmd, shell=True, capture_output=True, text=True, check=False)
-        if result.returncode == 0:
-            print(f"[3/3] [SUCCES] {len(kpi_rows)} indicateurs persistes dans public.batch_kpis via JDBC !")
-        else:
-            # Fallback : la table staging contient quand meme les donnees
-            print(f"[WARN] Upsert psql echoue (code {result.returncode}) : {result.stderr.strip()[:120]}")
-            print(f"[INFO] Les donnees sont disponibles dans la table de staging : public.{staging_table}")
-            print(f"[INFO] Lancez manuellement l'upsert ou consultez public.{staging_table} directement.")
+        jvm = spark.sparkContext._jvm
+        props = jvm.java.util.Properties()
+        props.setProperty("user", user)
+        props.setProperty("password", password)
+        # instanciation directe : py4j resout la classe via le classloader des --packages
+        conn = jvm.org.postgresql.Driver().connect(jdbc_url, props)
+        n = conn.createStatement().executeUpdate(upsert_sql)
+        print(f"[3/3] [SUCCES] {n} indicateurs upsertes dans public.batch_kpis (JDBC).")
     except Exception as exc:
-        print(f"[WARN] Upsert non execute : {exc}")
+        print(f"[WARN] Upsert JDBC non execute : {exc}")
         print(f"[INFO] Les {len(kpi_rows)} KPIs sont dans public.{staging_table} (Spark JDBC).")
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 # ---------------------------------------------------------------------------

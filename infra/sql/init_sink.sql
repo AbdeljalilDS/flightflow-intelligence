@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS public.flight_predictions (
     predicted_is_delayed  INTEGER,            -- 0 / 1
     risk_level            VARCHAR(16),        -- 'LOW' / 'MEDIUM' / 'HIGH'
     model_name            VARCHAR(64),
-    model_version         VARCHAR(32),
+    model_version         VARCHAR(64),        -- ex. LogisticRegression@20261204_212548
     event_timestamp       TIMESTAMP,          -- horodatage source de l'evenement (Debezium/CDC)
     latency_ms            DOUBLE PRECISION,   -- delai observe bout-en-bout (ms)
     predicted_at          TIMESTAMP NOT NULL DEFAULT NOW()
@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS public.flight_predictions (
 -- Migrations idempotentes si la table existait deja
 ALTER TABLE public.flight_predictions ADD COLUMN IF NOT EXISTS event_timestamp TIMESTAMP;
 ALTER TABLE public.flight_predictions ADD COLUMN IF NOT EXISTS latency_ms DOUBLE PRECISION;
+-- Verite terrain (connue apres l'atterrissage) : sert au suivi de la qualite du modele en ligne,
+-- jamais comme variable d'entree.
+ALTER TABLE public.flight_predictions ADD COLUMN IF NOT EXISTS actual_is_delayed INTEGER;
+ALTER TABLE public.flight_predictions ALTER COLUMN model_version TYPE VARCHAR(64);
 
 CREATE INDEX IF NOT EXISTS idx_pred_predicted_at ON public.flight_predictions (predicted_at DESC);
 CREATE INDEX IF NOT EXISTS idx_pred_risk         ON public.flight_predictions (risk_level);

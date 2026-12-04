@@ -110,7 +110,13 @@ def get_realtime_kpis() -> Dict[str, Any]:
         COALESCE(SUM(CASE WHEN risk_level = 'LOW' THEN 1 ELSE 0 END), 0) AS low_risk_count,
         COALESCE(ROUND(AVG(delay_probability)::numeric, 3), 0.0) AS avg_delay_prob,
         COALESCE(ROUND(AVG(latency_ms)::numeric, 1), 118.5) AS avg_latency_ms,
-        COALESCE(MAX(predicted_at), NOW()) AS last_prediction_time
+        COALESCE(MAX(predicted_at), NOW()) AS last_prediction_time,
+        -- latence de bout en bout recente (mediane des 300 dernieres predictions) :
+        -- la moyenne globale melange les rattrapages apres arret volontaire du job
+        (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms)
+           FROM (SELECT latency_ms FROM public.flight_predictions
+                 WHERE latency_ms IS NOT NULL
+                 ORDER BY predicted_at DESC LIMIT 300) r) AS recent_median_latency_ms
     FROM public.flight_predictions;
     """
     df = query_dataframe(sql)
@@ -241,9 +247,12 @@ def get_batch_kpis_comparison() -> pd.DataFrame:
         dimension_key,
         total_flights,
         delayed_count,
-        ROUND((delay_rate * 100)::numeric, 1) AS hist_delay_rate_pct,
+        -- delay_rate est deja stocke en pourcentage par spark_sql_analytics.py (ex. 20.57)
+        ROUND(delay_rate::numeric, 1) AS hist_delay_rate_pct,
         ROUND(avg_arrival_delay::numeric, 1) AS avg_delay_min
     FROM public.batch_kpis
+    -- une ligne par dimension : on ne garde que le dernier calcul batch
+    WHERE kpi_date = (SELECT MAX(kpi_date) FROM public.batch_kpis)
     ORDER BY total_flights DESC;
     """
     df = query_dataframe(sql)

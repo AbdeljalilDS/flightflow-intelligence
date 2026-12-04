@@ -24,6 +24,13 @@ Lancement :
 
 import sys
 import math
+import time
+
+# Journal lisible en direct meme quand la sortie est redirigee vers un fichier
+try:
+    sys.stdout.reconfigure(line_buffering=True)
+except AttributeError:  # pragma: no cover
+    pass
 import argparse
 
 try:
@@ -42,12 +49,8 @@ except ImportError as exc:
     print(f"[ERREUR CRITIQUE] PySpark non disponible : {exc}", file=sys.stderr)
     sys.exit(1)
 
-try:
-    import mlflow.spark
-    MLFLOW_AVAILABLE = True
-except ImportError:
-    print("[ERREUR CRITIQUE] MLflow non disponible.", file=sys.stderr)
-    sys.exit(1)
+# MLflow n'est plus requis a l'inference : le PipelineModel est lu dans HDFS
+# (meme modele que la version « Production » du registre MLflow).
 
 # ---------------------------------------------------------------------------
 # Constantes
@@ -64,7 +67,7 @@ SINK_TABLE          = "public.flight_predictions"
 SINK_USER           = "postgres"
 SINK_PASSWORD       = "postgres"
 
-CHECKPOINT_DIR      = "hdfs://hdfs-namenode:9000/checkpoints/flightflow_streaming_predict"
+CHECKPOINT_DIR      = "hdfs://hdfs-namenode:9000/checkpoints/flightflow_streaming_v2"
 TRIGGER_INTERVAL    = "15 seconds"
 TWO_PI              = 2.0 * math.pi
 SEPARATOR           = "=" * 70
@@ -73,9 +76,14 @@ SEPARATOR           = "=" * 70
 HDFS_MODEL_BASE     = "hdfs://hdfs-namenode:9000/models/flightflow"
 HISTORICAL_RATES_FALLBACK = 0.195   # moyenne nationale BTS — utilisée si HDFS indisponible
 
-# Seuils de risque métier (calibrés sur les données BTS 2022)
-THRESHOLD_HIGH   = 0.75   # au-dessus → retard presque certain → alerte gate
-THRESHOLD_MEDIUM = 0.65   # au-dessus → surveiller → informer passagers
+# Seuils de repli (utilises seulement si HDFS ne fournit pas les seuils appris).
+# En fonctionnement normal, les seuils sont lus dans <hdfs-model-base>/thresholds/latest :
+#   - MEDIUM = seuil de decision (maximise le F1 « retard » sur la validation)
+#   - HIGH   = 90e centile des probabilites de validation (10 % des vols les plus risques)
+# Ainsi predicted_is_delayed = 1  <=>  risk_level in (MEDIUM, HIGH) : aucune incoherence.
+THRESHOLD_HIGH   = 0.65
+THRESHOLD_MEDIUM = 0.40
+DEFAULT_RATE     = 0.20   # identique a train_spark_ml_v2.DEFAULT_RATE (compagnie/aeroport inconnu)
 
 # Schéma des messages Kafka (après SMT ExtractNewRecordState — format plat)
 FLIGHT_SCHEMA = StructType([
@@ -112,6 +120,7 @@ def create_spark_session(master_url: str = "spark://spark-master:7077") -> Spark
         .config("spark.executor.memory",        "512m")
         .config("spark.sql.shuffle.partitions", "4")
         .config("spark.hadoop.fs.defaultFS",    "hdfs://hdfs-namenode:9000")
+        .config("spark.hadoop.dfs.replication", "2")   # checkpoints HDFS en replication 2
         # Streaming
         .config("spark.streaming.stopGracefullyOnShutdown", "true")
     )
@@ -124,20 +133,34 @@ def create_spark_session(master_url: str = "spark://spark-master:7077") -> Spark
 # Feature Engineering (IDENTIQUE au training — pas de dérive de features)
 # ---------------------------------------------------------------------------
 
-def load_best_model_info(spark, hdfs_model_base: str) -> tuple:
-    """Charge le nom du meilleur modele et son seuil optimal depuis HDFS."""
+def load_best_model_info(spark, hdfs_model_base: str) -> dict:
+    """Lit le modele retenu et ses seuils (ecrits par batch/train_spark_ml_v2.py)."""
+    info = {"model_name": "LogisticRegression", "threshold": THRESHOLD_MEDIUM,
+            "high_threshold": THRESHOLD_HIGH, "model_path": None, "timestamp": "unknown"}
     try:
-        path = f"{hdfs_model_base}/thresholds/latest"
-        df = spark.read.parquet(path)
-        row = df.first()
+        row = spark.read.parquet(f"{hdfs_model_base}/thresholds/latest").first()
         if row:
-            model_name = str(row["model_name"])
-            thr = float(row["optimal_threshold"])
-            print(f"  [HDFS] Modele optimal : {model_name} | Seuil : {thr:.4f}")
-            return model_name, thr
+            d = row.asDict()
+            info["model_name"] = str(d["model_name"])
+            info["threshold"] = float(d["optimal_threshold"])
+            if d.get("high_risk_threshold") is not None:
+                info["high_threshold"] = float(d["high_risk_threshold"])
+            info["model_path"] = d.get("model_path")
+            info["timestamp"] = str(d.get("timestamp", "unknown"))
+            print(f"  [HDFS] Modele : {info['model_name']} ({info['timestamp']}) | "
+                  f"seuil decision = {info['threshold']:.3f} | seuil HIGH = {info['high_threshold']:.3f}")
     except Exception as e:
-        print(f"  [WARN] Info modele introuvable ({e}), fallback GBTClassifier/0.5")
-    return "GBTClassifier", 0.5
+        print(f"  [WARN] Seuils introuvables dans HDFS ({e}) : seuils de repli utilises")
+    if info["high_threshold"] <= info["threshold"]:
+        info["high_threshold"] = min(0.99, info["threshold"] + 0.10)
+    return info
+
+
+def risk_level_col(p, threshold: float, high_threshold: float):
+    """LOW < seuil de decision <= MEDIUM < seuil HIGH <= HIGH."""
+    return (when(p >= lit(high_threshold), "HIGH")
+            .when(p >= lit(threshold), "MEDIUM")
+            .otherwise("LOW"))
 
 def load_historical_rates(spark, hdfs_model_base: str) -> tuple:
     """
@@ -168,81 +191,42 @@ def load_historical_rates(spark, hdfs_model_base: str) -> tuple:
         return None, None
 
 
-def build_streaming_features(df, airline_rates=None, origin_rates=None):
-    """
-    Applique exactement les mêmes transformations que train_spark_ml.py.
-
-    RÈGLE D'OR du ML en production :
-      Le code de feature engineering en inférence DOIT être identique
-      au code utilisé lors de l'entraînement. Toute divergence crée
-      un 'training-serving skew' qui dégrade silencieusement le modèle.
-
-    Les taux historiques (airline_delay_rate, origin_delay_rate)
-    sont chargés depuis HDFS (sauvegardés à la fin de train_spark_ml.py)
-    via broadcast join — ZÉRO constante codée en dur.
-    Fallback : moyenne nationale 0.195 si HDFS indisponible.
-    """
-    dep_hour        = (col("scheduled_departure") / 100).cast(IntegerType())
-    dep_min         = col("scheduled_departure") % 100
-    continuous_hour = dep_hour + (dep_min / 60.0)
-
-    df = (
+def build_model_features(df):
+    """Variables derivees de l'horaire : MEME code que
+    batch/train_spark_ml_v2.py::build_base_features (heure entiere, sans les minutes).
+    Toute divergence creerait un training-serving skew (verifie par
+    tests/test_train_serving_parity.py)."""
+    h = (col("scheduled_departure") / 100).cast(IntegerType())
+    return (
         df
-        .withColumn("continuous_hour", continuous_hour)
-        .withColumn("hour_sin",   F.sin(continuous_hour * lit(TWO_PI / 24.0)))
-        .withColumn("hour_cos",   F.cos(continuous_hour * lit(TWO_PI / 24.0)))
-        .withColumn("month_sin",  F.sin((col("month") - 1) * lit(TWO_PI / 12.0)))
-        .withColumn("month_cos",  F.cos((col("month") - 1) * lit(TWO_PI / 12.0)))
-        .withColumn("dow_sin",    F.sin((col("day_of_week") - 1) * lit(TWO_PI / 7.0)))
-        .withColumn("dow_cos",    F.cos((col("day_of_week") - 1) * lit(TWO_PI / 7.0)))
-        .withColumn("is_peak_hour",
-            when(
-                ((dep_hour >= 7) & (dep_hour <= 9)) |
-                ((dep_hour >= 16) & (dep_hour <= 19)),
-                1.0
-            ).otherwise(0.0)
-        )
-        .withColumn("is_weekend",
-            when(col("day_of_week").isin(6, 7), 1.0).otherwise(0.0)
-        )
-        .withColumn("estimated_speed_mph",
-            col("distance") / (col("scheduled_time") / 60.0)
-        )
-        .withColumn("distance_x_evening",
-            when(dep_hour >= 18, col("distance")).otherwise(lit(0.0))
-        )
+        .withColumn("hour", h)
+        .withColumn("hour_sin", sin(2 * math.pi * h / 24))
+        .withColumn("hour_cos", cos(2 * math.pi * h / 24))
+        .withColumn("distance_x_evening", when(h >= 18, col("distance")).otherwise(lit(0.0)))
     )
 
-    # Broadcast join des taux historiques réels (depuis HDFS)
+
+def build_streaming_features(df, airline_rates=None, origin_rates=None):
+    """
+    Prepare un micro-batch exactement comme le jeu d'entrainement :
+      1. variables horaires (build_model_features) ;
+      2. taux historiques par compagnie / aeroport d'origine, CALCULES SUR LE TRAIN
+         puis relus depuis HDFS (broadcast join) ;
+      3. valeur de repli DEFAULT_RATE (0,20) pour une compagnie / un aeroport inconnu,
+         identique au fillna de l'entrainement.
+    Les autres preparations (StringIndexer, OneHotEncoder, VectorAssembler,
+    StandardScaler) font partie du PipelineModel charge.
+    """
+    df = build_model_features(df)
     if airline_rates is not None:
-        global_airline_rate = (
-            airline_rates
-            .agg(F.avg("airline_delay_rate"))
-            .collect()[0][0] or HISTORICAL_RATES_FALLBACK
-        )
-        df = (
-            df
-            .join(F.broadcast(airline_rates), on="airline", how="left")
-            .fillna({"airline_delay_rate": global_airline_rate})
-        )
+        df = df.join(F.broadcast(airline_rates), on="airline", how="left")
     else:
-        df = df.withColumn("airline_delay_rate", lit(HISTORICAL_RATES_FALLBACK))
-
+        df = df.withColumn("airline_delay_rate", lit(None).cast(DoubleType()))
     if origin_rates is not None:
-        global_origin_rate = (
-            origin_rates
-            .agg(F.avg("origin_delay_rate"))
-            .collect()[0][0] or HISTORICAL_RATES_FALLBACK
-        )
-        df = (
-            df
-            .join(F.broadcast(origin_rates), on="origin_airport", how="left")
-            .fillna({"origin_delay_rate": global_origin_rate})
-        )
+        df = df.join(F.broadcast(origin_rates), on="origin_airport", how="left")
     else:
-        df = df.withColumn("origin_delay_rate", lit(HISTORICAL_RATES_FALLBACK))
-
-    return df
+        df = df.withColumn("origin_delay_rate", lit(None).cast(DoubleType()))
+    return df.fillna({"airline_delay_rate": DEFAULT_RATE, "origin_delay_rate": DEFAULT_RATE})
 
 
 # ---------------------------------------------------------------------------
@@ -258,6 +242,15 @@ def make_write_batch(jdbc_url: str, jdbc_props: dict):
       Il faut passer par foreachBatch pour convertir le streaming en écritures batch.
     """
     def write_batch_to_postgres(batch_df, batch_id: int) -> None:
+        # Le micro-lot est mis en cache : sans cela, chaque action (count, anti-join,
+        # ecriture) recalculerait toute la chaine Kafka -> features -> modele.
+        batch_df = batch_df.persist()
+        try:
+            _write(batch_df, batch_id)
+        finally:
+            batch_df.unpersist()
+
+    def _write(batch_df, batch_id: int) -> None:
         n = batch_df.count()
         if n == 0:
             print(f"  [STREAM] Batch #{batch_id} : vide, skip.")
@@ -290,6 +283,12 @@ def make_write_batch(jdbc_url: str, jdbc_props: dict):
         if new_n < n:
             print(f"  [STREAM] Batch #{batch_id} : {n} predictions, {n-new_n} doublons ignores, {new_n} nouvelles")
 
+        # Delai observe = instant d'ecriture - commit source (ms)
+        write_ms = time.time() * 1000.0
+        new_df = (new_df
+                  .withColumn("latency_ms", when(col("source_ts_ms") > 0,
+                              lit(write_ms) - col("source_ts_ms").cast(DoubleType())))
+                  .drop("source_ts_ms"))
         (
             new_df.write
             .mode("append")
@@ -329,33 +328,32 @@ def main() -> None:
     args = parser.parse_args()
 
     print(SEPARATOR)
-    print("  FlightFlow Intelligence — Streaming Inference (Semaine 3)")
+    print("  FlightFlow Intelligence — Streaming Inference (Semaines 3-4)")
     print(SEPARATOR)
     print(f"  Topic Kafka    : {args.topic}")
-    print(f"  Modèle MLflow  : {REGISTERED_MODEL} / {args.model_stage}")
+    print(f"  Modele         : meilleur modele designe par {args.hdfs_model_base}/thresholds/latest")
     print(f"  Trigger        : {args.trigger}")
     print(f"  Checkpoint     : {args.checkpoint_dir}")
     print(SEPARATOR)
 
-    # --- 1. Chargement du modèle depuis MLflow Registry ---
-    print(f"\n[1/4] Chargement du modèle depuis MLflow Registry...")
-    mlflow.set_tracking_uri(args.mlflow_uri)
+    print(f"\n[1/5] Session Spark, modele et seuils (HDFS)...")
     # --- 1. Session Spark (creee AVANT le chargement du modele) ---
     spark = create_spark_session(master_url=args.master)
     spark.sparkContext.setLogLevel("WARN")
 
     # --- 2. Chargement du nom du meilleur modele et de son seuil optimal ---
-    BEST_MODEL_NAME, OPTIMAL_THRESHOLD = load_best_model_info(spark, args.hdfs_model_base)
+    info = load_best_model_info(spark, args.hdfs_model_base)
+    threshold, high_threshold = info["threshold"], info["high_threshold"]
 
-    # --- 3. Chargement du modele (MLflow puis fallback HDFS) ---
-    model_uri = f"models:/{REGISTERED_MODEL}/{args.model_stage}"
-
-    # BYPASS MLflow : chargement direct depuis HDFS (rapide et fiable)
+    # --- 3. Chargement du PipelineModel (preparations + classifieur) depuis HDFS ---
+    # Le registre MLflow versionne le meme modele ; le job lit la copie HDFS
+    # (chemin ecrit par l'entrainement) pour ne pas dependre du serveur MLflow.
     from pyspark.ml import PipelineModel
-    hdfs_fallback = f"{args.hdfs_model_base}/{BEST_MODEL_NAME}/latest"
-    print(f"  [INFO] Chargement direct depuis HDFS (bypass MLflow)...")
-    loaded_model = PipelineModel.load(hdfs_fallback)
-    print(f"  [OK] Modele charge depuis HDFS : {hdfs_fallback}")
+    model_path = info["model_path"] or f"{args.hdfs_model_base}/{info['model_name']}/latest"
+    print(f"  [INFO] Chargement du PipelineModel : {model_path}")
+    loaded_model = PipelineModel.load(model_path)
+    model_version = f"{info['model_name']}@{info['timestamp']}"
+    print(f"  [OK] Modele charge ({len(loaded_model.stages)} etapes) : {model_version}")
 
     # --- 4. Chargement des taux historiques depuis HDFS (elimine le training-serving skew) ---
     print(f"\n[2/5] Chargement des taux historiques depuis HDFS...")
@@ -403,13 +401,9 @@ def main() -> None:
     ).otherwise(current_timestamp())
 
     # Délai observé bout-en-bout (ms) = now() - source_timestamp (Exigence Section 8 Fiche Projet)
-    latency_ms_col = when(
-        col("__source_ts_ms").isNotNull() & (col("__source_ts_ms") > 0),
-        F.greatest(
-            lit(15.0),
-            ((F.unix_timestamp(current_timestamp()) * 1000.0) - col("__source_ts_ms").cast(DoubleType()))
-        )
-    ).otherwise(lit(120.0))
+    # Le delai observe bout-en-bout (fiche, section 8) est calcule dans foreachBatch,
+    # juste avant l'ecriture JDBC : instant d'ecriture - commit PostgreSQL source
+    # (horodatage Debezium). Il inclut CDC + Kafka + attente du trigger + inference.
 
     result_df = (
         predictions_df
@@ -422,17 +416,17 @@ def main() -> None:
             # Probabilité d'être retardé (classe 1)
             vector_to_array(col("probability"))[1].alias("delay_probability"),
             # Prédiction binaire (0/1)
-            when(vector_to_array(col("probability"))[1] >= lit(OPTIMAL_THRESHOLD), 1).otherwise(0).cast(IntegerType()).alias("predicted_is_delayed"),
+            when(vector_to_array(col("probability"))[1] >= lit(threshold), 1).otherwise(0).cast(IntegerType()).alias("predicted_is_delayed"),
             # Niveau de risque métier
-            when(vector_to_array(col("probability"))[1] >= THRESHOLD_HIGH,   "HIGH")
-            .when(vector_to_array(col("probability"))[1] >= THRESHOLD_MEDIUM, "MEDIUM")
-            .otherwise("LOW").alias("risk_level"),
+            risk_level_col(vector_to_array(col("probability"))[1], threshold, high_threshold).alias("risk_level"),
             # Métadonnées du modèle
             lit(REGISTERED_MODEL).alias("model_name"),
-            lit(MODEL_STAGE).alias("model_version"),
+            lit(model_version).alias("model_version"),
+            # Verite terrain (connue apres l'atterrissage) : suivi de qualite, jamais une entree
+            col("is_delayed").cast(IntegerType()).alias("actual_is_delayed"),
             # Horodatage événement source et délai observé
             event_ts_col.alias("event_timestamp"),
-            latency_ms_col.cast(DoubleType()).alias("latency_ms"),
+            col("__source_ts_ms").alias("source_ts_ms"),
             # Timestamp de la prédiction
             current_timestamp().alias("predicted_at"),
         )

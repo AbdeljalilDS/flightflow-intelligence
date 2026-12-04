@@ -77,6 +77,9 @@ week2-ingest:
 week2-analytics:
 	docker exec spark-master /opt/spark/bin/spark-submit \
 		--master spark://spark-master:7077 \
+		--driver-memory 512m --executor-memory 512m \
+		--conf spark.sql.shuffle.partitions=4 \
+		--packages org.postgresql:postgresql:42.7.3 \
 		/opt/spark/project/batch/spark_sql_analytics.py
 
 week2-verify-hdfs:
@@ -100,16 +103,15 @@ week3-eda:
 # EntraÃ®nement COMPLET : 5 modÃ¨les + CrossValidator + MLflow + HDFS (NOTE FINALE)
 # XGBoost (xgboost4j-spark) + LightGBM (SynapseML) chargÃ©s dynamiquement
 week3-train:
-	@echo "Spark ML Training : LR + RF + GBT + XGBoost + LightGBM + CrossValidator [NOTE FINALE]"
+	@echo "Spark ML v2 : LR + RF + GBT, split temporel, tuning CrossValidator, MLflow [NOTE FINALE]"
 	docker exec spark-master /opt/spark/bin/spark-submit \
 		--master spark://spark-master:7077 \
 		--driver-memory 1g \
-		--executor-memory 1g \
+		--executor-memory 512m \
 		--conf spark.sql.shuffle.partitions=8 \
 		--conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 \
-		--packages ml.dmlc:xgboost4j-spark_2.12:2.0.3,com.microsoft.azure:synapseml_2.12:0.11.4 \
-		--repositories https://mmlspark.azureedge.net/maven \
-		/opt/spark/project/batch/train_spark_ml.py \
+		--conf spark.hadoop.dfs.replication=2 \
+		/opt/spark/project/batch/train_spark_ml_v2.py \
 		--hdfs-path hdfs://hdfs-namenode:9000/data/raw/flights \
 		--hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow \
 		--mlflow-uri http://mlflow-server:5000 \
@@ -137,6 +139,8 @@ week3-stream:
 		--driver-memory 512m \
 		--executor-memory 512m \
 		--conf spark.sql.shuffle.partitions=2 \
+		--conf spark.cores.max=2 --conf spark.executor.cores=2 \
+		--conf spark.hadoop.dfs.replication=2 \
 		--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.7.3 \
 		/opt/spark/project/streaming/predict_streaming.py \
 		--mlflow-uri http://mlflow-server:5000 \
@@ -172,6 +176,8 @@ week4-stream:
 		--executor-memory 512m \
 		--conf spark.sql.shuffle.partitions=4 \
 		--conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 \
+		--conf spark.cores.max=2 --conf spark.executor.cores=2 \
+		--conf spark.hadoop.dfs.replication=2 \
 		--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.7.3 \
 		/opt/spark/project/streaming/predict_streaming.py \
 		--mlflow-uri http://mlflow-server:5000 \

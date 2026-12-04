@@ -1,0 +1,241 @@
+{
+  "generated_at": "2026-12-04T21:30:11",
+  "dataset": {
+    "hdfs_path": "hdfs://hdfs-namenode:9000/data/raw/flights",
+    "rows": 100000,
+    "train": {
+      "rows": 62573,
+      "delay_rate": 0.23412654020104517
+    },
+    "valid": {
+      "rows": 13634,
+      "delay_rate": 0.1981810180431275
+    },
+    "test": {
+      "rows": 23793,
+      "delay_rate": 0.1504644223090825
+    },
+    "class_weight_ratio": 3.2711945392491466,
+    "feature_dim": 536
+  },
+  "baseline": {
+    "model": "Reference (toujours a l'heure)",
+    "tp": 0,
+    "fp": 0,
+    "fn": 3580,
+    "tn": 20213,
+    "precision_1": 0.0,
+    "recall_1": 0.0,
+    "f1_1": 0.0,
+    "accuracy": 0.8495355776909175,
+    "test_roc_auc": 0.5
+  },
+  "comparison": [
+    {
+      "model": "LogisticRegression",
+      "valid_roc_auc": 0.5663694047828944,
+      "valid_pr_auc": 0.24257382997353732,
+      "valid_f1_1": 0.3383702866826719,
+      "threshold": 0.35,
+      "high_risk_threshold": 0.6989,
+      "test_roc_auc": 0.5754856518303533,
+      "test_pr_auc": 0.1883676338439636,
+      "test": {
+        "threshold": 0.35,
+        "tp": 3084,
+        "fp": 16082,
+        "fn": 496,
+        "tn": 4131,
+        "precision_1": 0.1609099446937285,
+        "recall_1": 0.8614525139664805,
+        "f1_1": 0.2711685571089423,
+        "accuracy": 0.30324044887151685,
+        "predicted_positive_rate": 0.8055310385407473
+      },
+      "test_high_tier": {
+        "share": 0.07329886941537427,
+        "precision": 0.2121559633027523
+      },
+      "test_mean_probability": 0.4818812316488061,
+      "duration_s": 101.42102479934692,
+      "params": {
+        "regParam": 0.01,
+        "elasticNetParam": 0.0,
+        "maxIter": 50
+      },
+      "stage": "comparaison"
+    },
+    {
+      "model": "RandomForest",
+      "valid_roc_auc": 0.5414269098549593,
+      "valid_pr_auc": 0.21017585086763035,
+      "valid_f1_1": 0.33818433818433824,
+      "threshold": 0.45,
+      "high_risk_threshold": 0.5767,
+      "test_roc_auc": 0.5779458128473651,
+      "test_pr_auc": 0.18353778362109824,
+      "test": {
+        "threshold": 0.45,
+        "tp": 3082,
+        "fp": 15887,
+        "fn": 498,
+        "tn": 4326,
+        "precision_1": 0.16247561811376457,
+        "recall_1": 0.8608938547486034,
+        "f1_1": 0.2733602377045546,
+        "accuracy": 0.3113520783423696,
+        "predicted_positive_rate": 0.7972512923969235
+      },
+      "test_high_tier": {
+        "share": 0.06712058168368848,
+        "precision": 0.20100187852222917
+      },
+      "test_mean_probability": 0.49387731791865225,
+      "duration_s": 37.12232732772827,
+      "params": {
+        "numTrees": 50,
+        "maxDepth": 8
+      },
+      "stage": "comparaison"
+    },
+    {
+      "model": "GBTClassifier",
+      "valid_roc_auc": 0.5609995055904436,
+      "valid_pr_auc": 0.225971220386807,
+      "valid_f1_1": 0.3383365963309405,
+      "threshold": 0.4,
+      "high_risk_threshold": 0.745,
+      "test_roc_auc": 0.5766451744231198,
+      "test_pr_auc": 0.18736507165773494,
+      "test": {
+        "threshold": 0.4,
+        "tp": 2742,
+        "fp": 13600,
+        "fn": 838,
+        "tn": 6613,
+        "precision_1": 0.16778852037694283,
+        "recall_1": 0.7659217877094973,
+        "f1_1": 0.2752735669109527,
+        "accuracy": 0.3931828689110243,
+        "predicted_positive_rate": 0.6868406674231917
+      },
+      "test_high_tier": {
+        "share": 0.0543437145378893,
+        "precision": 0.21809744779582366
+      },
+      "test_mean_probability": 0.4808233744444792,
+      "duration_s": 71.93636345863342,
+      "params": {
+        "maxDepth": 5,
+        "maxIter": 30,
+        "stepSize": 0.1
+      },
+      "stage": "comparaison"
+    }
+  ],
+  "tuning": {
+    "model": "LogisticRegression (tuned)",
+    "valid_roc_auc": 0.5551669014807369,
+    "valid_pr_auc": 0.23404054863780227,
+    "valid_f1_1": 0.3352188552188552,
+    "threshold": 0.35,
+    "high_risk_threshold": 0.6797,
+    "test_roc_auc": 0.5714810176646643,
+    "test_pr_auc": 0.18675771869799027,
+    "test": {
+      "threshold": 0.35,
+      "tp": 3240,
+      "fp": 17333,
+      "fn": 340,
+      "tn": 2880,
+      "precision_1": 0.15748796966898362,
+      "recall_1": 0.9050279329608939,
+      "f1_1": 0.2682896534591976,
+      "accuracy": 0.2572185096456941,
+      "predicted_positive_rate": 0.8646660782583113
+    },
+    "test_high_tier": {
+      "share": 0.06459883158912286,
+      "precision": 0.19323357189329862
+    },
+    "test_mean_probability": 0.48592039698603645,
+    "duration_s": 185.11926531791687,
+    "params": {
+      "regParam": 0.01,
+      "elasticNetParam": 0.5,
+      "maxIter": 50
+    },
+    "stage": "tuning",
+    "grid": [
+      {
+        "params": {
+          "regParam": 0.0,
+          "elasticNetParam": 0.0
+        },
+        "cv_pr_auc": 0.35992659649698616
+      },
+      {
+        "params": {
+          "regParam": 0.0,
+          "elasticNetParam": 0.5
+        },
+        "cv_pr_auc": 0.3599246846711976
+      },
+      {
+        "params": {
+          "regParam": 0.001,
+          "elasticNetParam": 0.0
+        },
+        "cv_pr_auc": 0.3593038372251914
+      },
+      {
+        "params": {
+          "regParam": 0.001,
+          "elasticNetParam": 0.5
+        },
+        "cv_pr_auc": 0.3617909087385541
+      },
+      {
+        "params": {
+          "regParam": 0.01,
+          "elasticNetParam": 0.0
+        },
+        "cv_pr_auc": 0.358947324780877
+      },
+      {
+        "params": {
+          "regParam": 0.01,
+          "elasticNetParam": 0.5
+        },
+        "cv_pr_auc": 0.3683602549295411
+      },
+      {
+        "params": {
+          "regParam": 0.1,
+          "elasticNetParam": 0.0
+        },
+        "cv_pr_auc": 0.36105263795074904
+      },
+      {
+        "params": {
+          "regParam": 0.1,
+          "elasticNetParam": 0.5
+        },
+        "cv_pr_auc": 0.3374965622356063
+      }
+    ],
+    "base_model": "LogisticRegression",
+    "cv_folds": 3,
+    "n_fits": 24
+  },
+  "final": {
+    "model": "LogisticRegression",
+    "family": "LogisticRegression",
+    "hdfs_path": "hdfs://hdfs-namenode:9000/models/flightflow/LogisticRegression/20261204_212548",
+    "latest_path": "hdfs://hdfs-namenode:9000/models/flightflow/LogisticRegression/latest",
+    "threshold": 0.35,
+    "high_risk_threshold": 0.6989,
+    "mlflow_version": 4
+  },
+  "total_duration_s": 1497.1743607521057
+}

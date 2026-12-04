@@ -1,0 +1,21 @@
+$ hdfs dfs -ls /models/flightflow/LogisticRegression/20261204_212548/stages
+Found 9 items
+drwxr-xr-x   - root supergroup          0 2026-12-04 21:25 0_StringIndexer_54af006c92e8
+drwxr-xr-x   - root supergroup          0 2026-12-04 21:25 1_StringIndexer_9bf38d8aa280
+drwxr-xr-x   - root supergroup          0 2026-12-04 21:25 2_StringIndexer_51ef4dd07653
+drwxr-xr-x   - root supergroup          0 2026-12-04 21:25 3_OneHotEncoder_03841d50d102
+drwxr-xr-x   - root supergroup          0 2026-12-04 21:25 4_OneHotEncoder_28a888048de0
+drwxr-xr-x   - root supergroup          0 2026-12-04 21:25 5_OneHotEncoder_59ab564754fd
+drwxr-xr-x   - root supergroup          0 2026-12-04 21:25 6_VectorAssembler_299a332c766b
+drwxr-xr-x   - root supergroup          0 2026-12-04 21:25 7_StandardScaler_cb0775ebde46
+drwxr-xr-x   - root supergroup          0 2026-12-04 21:25 8_LogisticRegression_b02d7cdd8666
+
+$ hdfs dfs -ls -R /models/flightflow/LogisticRegression/20261204_212548/stages/8_LogisticRegression_b02d7cdd8666   (colonne 2 = replication)
+-rw-r--r--   2 root supergroup          0 2026-12-04 21:25 data/_SUCCESS
+-rw-r--r--   2 root supergroup       8837 2026-12-04 21:25 data/part-00000-c8b1c990-cb55-41d2-a88a-18470f02315c-c000.sna
+-rw-r--r--   2 root supergroup          0 2026-12-04 21:25 metadata/_SUCCESS
+-rw-r--r--   2 root supergroup        640 2026-12-04 21:25 metadata/part-00000
+
+$ hdfs fsck / | grep -E 'Under-replicated|HEALTHY'
+ Under-replicated blocks:	0 (0.0 %)
+The filesystem under path '/' is HEALTHY

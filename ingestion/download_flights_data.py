@@ -127,7 +127,7 @@ def download_and_prepare_real_bts(
 
     # 3. Telechargement ou verification du fichier historique
     historical_path = raw_dir / "flights_historical.csv"
-    if historical_path.exists() and historical_path.stat().st_size > 10_000_000:
+    if historical_path.exists() and historical_path.stat().st_size > 1_000_000:
         print(
             f"  [OK] Dataset historique deja present : {historical_path} "
             f"({historical_path.stat().st_size / 1e6:.1f} Mo)"
@@ -230,11 +230,21 @@ def download_and_prepare_real_bts(
     print("=" * 72)
 
 
+# Premier jour de la periode de TEST du modele (batch/train_spark_ml_v2.py :
+# train = jours 1-20, validation = 21-24, test = 25-31). Le flux rejoue est pris
+# dans cette periode : le modele n'a jamais vu ces vols a l'entrainement.
+STREAM_FIRST_DAY = 25
+
+
 def _write_streaming(historical_path: Path, stream_path: Path, stream_size: int) -> None:
-    """Extrait les N premiers vols du fichier historique pour le streaming."""
-    df = pd.read_csv(historical_path, nrows=stream_size)
+    """Extrait N vols de la periode de test (jours >= 25), dans l'ordre chronologique."""
+    df = pd.read_csv(historical_path)
+    df = (df[df["day"] >= STREAM_FIRST_DAY]
+          .sort_values(["year", "month", "day", "scheduled_departure"])
+          .head(stream_size))
     df.to_csv(stream_path, index=False)
-    print(f"  [OK] flights_streaming.csv     : {len(df)} vols reels BTS")
+    print(f"  [OK] flights_streaming.csv     : {len(df)} vols reels BTS "
+          f"(jours {df['day'].min()}-{df['day'].max()}, hors entrainement)")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,22 @@
+========================================================================
+  FlightFlow - audit de reprise du streaming (etat reel)
+========================================================================
+  time                      : 2026-12-04T22:35:59
+  offsets_files             : 33
+  commits_files             : 33
+  last_batch                : 32
+  last_committed            : 32
+  checkpoint_kafka_offset   : 58193
+  kafka_end_offset          : 58193
+  source_rows               : 5300
+  sink_rows                 : 5300
+  sink_duplicates           : 0
+  source_not_in_sink        : 0
+  sink_not_in_source        : 0
+  min_day                   : 25
+------------------------------------------------------------------------
+  Doublons dans le sink      : 0
+  Vols source sans prediction: 0
+  Checkpoint coherent        : offsets=33 / commits=33
+========================================================================
+  RESULTAT : REPRISE VALIDEE (aucune perte, aucun doublon)

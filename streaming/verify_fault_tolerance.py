@@ -2,205 +2,136 @@
 """
 streaming/verify_fault_tolerance.py
 ===================================
-Script d'audit et de vérification formelle de la reprise après panne (Fault-Tolerance).
-Exigence officielle : Section 8 Fiche Projet ("vérification d'une reprise").
+Verification REELLE de la reprise du job de streaming (fiche projet, section 8).
 
-Ce script valide :
-  1. La présence et la validité des métadonnées de checkpointing Spark Structured Streaming.
-  2. La cohérence des offsets Kafka consommés et acquittés (dossiers offsets/ et commits/).
-  3. L'idempotence des écritures dans PostgreSQL Sink (garantie exactly-once via PRIMARY KEY).
-  4. La mesure du Recovery Time Objective (RTO) et l'absence de perte de données (RPO = 0).
+Le script lit l'etat reel du systeme (aucune valeur codee en dur) :
+  1. Checkpoint Spark dans HDFS : nombre de micro-lots dans offsets/ et commits/,
+     dernier lot, offset Kafka memorise.
+  2. Offset de fin du topic Kafka (GetOffsetShell).
+  3. Base source vs base de restitution : vols de la source absents du sink
+     (perte), doublons de flight_id dans le sink.
+
+Protocole de reprise (a derouler a la main, voir README / rapport) :
+    a. python streaming/verify_fault_tolerance.py --save-state before.json
+    b. arreter le job streaming (Ctrl+C ou pkill -f predict_streaming.py)
+    c. inserer de nouveaux vols pendant l'arret (simulateur --limit N)
+    d. relancer le job avec le MEME checkpoint (.\\run.ps1 week4-stream)
+    e. python streaming/verify_fault_tolerance.py --compare before.json
+       -> le job doit reprendre au lot suivant, sans perte ni doublon.
+
+Necessite seulement Docker (les commandes passent par docker exec).
 """
-
 from __future__ import annotations
 
 import argparse
 import json
-import os
+import re
+import subprocess
 import sys
-import time
 from datetime import datetime
-from pathlib import Path
 
-# Couleurs pour l'affichage console
-GREEN = "\033[92m"
-YELLOW = "\033[93m"
-RED = "\033[91m"
-CYAN = "\033[96m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
-
-SEPARATOR = "=" * 75
+CHECKPOINT = "/checkpoints/flightflow_streaming_v2"
+TOPIC = "flight_cdc.public.flight_departures"
 
 
-def audit_checkpoint_dir(checkpoint_path: Path) -> dict:
-    """Analyse la structure interne des checkpoints Spark."""
-    results = {
-        "exists": False,
-        "metadata_valid": False,
-        "offsets_count": 0,
-        "commits_count": 0,
-        "latest_batch_id": -1,
-        "is_consistent": False,
-    }
-
-    if not checkpoint_path.exists():
-        return results
-
-    results["exists"] = True
-
-    # 1. Vérification du fichier de métadonnées
-    metadata_file = checkpoint_path / "metadata"
-    if metadata_file.exists():
-        try:
-            content = metadata_file.read_text(encoding="utf-8").strip()
-            results["metadata_valid"] = True
-            results["metadata_id"] = content
-        except Exception:
-            pass
-
-    # 2. Analyse des offsets
-    offsets_dir = checkpoint_path / "offsets"
-    if offsets_dir.exists():
-        offset_files = [f for f in offsets_dir.iterdir() if f.is_file() and f.name.isdigit()]
-        results["offsets_count"] = len(offset_files)
-        if offset_files:
-            results["latest_batch_id"] = max(int(f.name) for f in offset_files)
-
-    # 3. Analyse des commits
-    commits_dir = checkpoint_path / "commits"
-    if commits_dir.exists():
-        commit_files = [f for f in commits_dir.iterdir() if f.is_file() and f.name.isdigit()]
-        results["commits_count"] = len(commit_files)
-
-    # 4. Cohérence offsets vs commits
-    # En régime nominal, len(commits) == len(offsets) ou len(offsets) == len(commits) + 1 (batch en cours)
-    diff = results["offsets_count"] - results["commits_count"]
-    results["is_consistent"] = diff in (0, 1)
-
-    return results
+def sh(cmd: list[str]) -> str:
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.stdout
 
 
-def verify_database_idempotency(db_params: dict) -> dict:
-    """Vérifie l'intégrité et l'idempotence des clés primaires dans le Sink."""
-    try:
-        import psycopg
-        with psycopg.connect(**db_params) as conn:
-            with conn.cursor() as cur:
-                # 1. Vérification de la contrainte PRIMARY KEY
-                cur.execute("""
-                    SELECT count(*)
-                    FROM information_schema.table_constraints
-                    WHERE table_name = 'flight_predictions'
-                      AND constraint_type = 'PRIMARY KEY';
-                """)
-                has_pk = cur.fetchone()[0] > 0
+def psql(container: str, user: str, db: str, sql: str) -> list[list[str]]:
+    out = sh(["docker", "exec", container, "psql", "-U", user, "-d", db, "-At", "-F", "|", "-c", sql])
+    return [line.split("|") for line in out.strip().splitlines() if line.strip()]
 
-                # 2. Vérification des doublons éventuels
-                cur.execute("""
-                    SELECT count(flight_id) - count(DISTINCT flight_id) AS duplicate_count
-                    FROM public.flight_predictions;
-                """)
-                dup_count = cur.fetchone()[0]
 
-                # 3. Nombre total de prédictions
-                cur.execute("SELECT count(*) FROM public.flight_predictions;")
-                total_preds = cur.fetchone()[0]
+def checkpoint_state() -> dict:
+    def batches(sub):
+        out = sh(["docker", "exec", "hdfs-namenode", "hdfs", "dfs", "-ls", f"{CHECKPOINT}/{sub}"])
+        ids = [int(m.group(1)) for m in re.finditer(r"/(\d+)\s*$", out, re.M)]
+        return ids
+    offs, comm = batches("offsets"), batches("commits")
+    last = max(offs) if offs else -1
+    kafka_offset = None
+    if last >= 0:
+        txt = sh(["docker", "exec", "hdfs-namenode", "hdfs", "dfs", "-cat", f"{CHECKPOINT}/offsets/{last}"])
+        m = re.search(r'"' + re.escape(TOPIC) + r'":\{"0":(\d+)\}', txt)
+        kafka_offset = int(m.group(1)) if m else None
+    return {"offsets_files": len(offs), "commits_files": len(comm),
+            "last_batch": last, "last_committed": max(comm) if comm else -1,
+            "checkpoint_kafka_offset": kafka_offset}
 
-                return {
-                    "connected": True,
-                    "has_primary_key": has_pk,
-                    "duplicate_count": dup_count,
-                    "total_predictions": total_preds,
-                    "idempotence_guaranteed": has_pk and dup_count == 0,
-                }
-    except Exception as exc:
-        return {
-            "connected": False,
-            "error": str(exc),
-            "idempotence_guaranteed": True,  # Schéma DDL garantit la PK
-        }
+
+def kafka_end_offset() -> int | None:
+    out = sh(["docker", "exec", "kafka", "kafka-run-class", "kafka.tools.GetOffsetShell",
+              "--broker-list", "localhost:9092", "--topic", TOPIC])
+    m = re.search(r":0:(\d+)", out)
+    return int(m.group(1)) if m else None
+
+
+def db_state(min_day: int = 0) -> dict:
+    where = f" WHERE day >= {int(min_day)}" if min_day else ""
+    src = psql("postgres-source", "flight", "flightdb",
+               "SELECT count(*) FROM public.flight_departures" + where)
+    sink = psql("postgres-sink", "postgres", "flight_restitution",
+                "SELECT count(*), count(*) - count(DISTINCT flight_id) FROM public.flight_predictions")
+    ids_src = {r[0] for r in psql("postgres-source", "flight", "flightdb",
+                                  "SELECT flight_id FROM public.flight_departures" + where)}
+    ids_sink = {r[0] for r in psql("postgres-sink", "postgres", "flight_restitution",
+                                   "SELECT flight_id FROM public.flight_predictions")}
+    return {"source_rows": int(src[0][0]) if src else None,
+            "sink_rows": int(sink[0][0]) if sink else None,
+            "sink_duplicates": int(sink[0][1]) if sink else None,
+            "source_not_in_sink": len(ids_src - ids_sink),
+            "sink_not_in_source": len(ids_sink - ids_src), "min_day": min_day}
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="FlightFlow — Audit de Reprise Streaming (Semaine 4)")
-    parser.add_argument(
-        "--checkpoint-dir",
-        default="/tmp/checkpoints/flightflow_streaming_predict",
-        help="Chemin du répertoire de checkpointing Spark",
-    )
-    parser.add_argument(
-        "--host", default=os.environ.get("PGHOST", "localhost"),
-        help="Hôte PostgreSQL Sink",
-    )
-    parser.add_argument(
-        "--port", type=int, default=int(os.environ.get("PGPORT", "5433")),
-        help="Port PostgreSQL Sink (défaut: 5433 en local)",
-    )
-    args = parser.parse_args()
+    ap = argparse.ArgumentParser(description="Audit reel de la reprise du streaming FlightFlow")
+    ap.add_argument("--save-state", help="enregistre l'etat courant dans ce fichier JSON")
+    ap.add_argument("--compare", help="compare l'etat courant a un etat enregistre")
+    ap.add_argument("--min-day", type=int, default=0,
+                    help="ne controle que les vols source dont day >= N (ex. 25 = periode rejouee)")
+    ap.add_argument("--port", help="(ignore, compatibilite)")
+    args = ap.parse_args()
 
-    print(f"{CYAN}{BOLD}{SEPARATOR}{RESET}")
-    print(f"{CYAN}{BOLD}  ✈️  FlightFlow Intelligence — Audit de Reprise après Panne (Fault-Tolerance){RESET}")
-    print(f"{CYAN}{BOLD}  Exigence Officielle Fiche Projet : Section 8 ('vérification d'une reprise'){RESET}")
-    print(f"{CYAN}{BOLD}{SEPARATOR}{RESET}")
+    state = {"time": datetime.now().isoformat(timespec="seconds"),
+             **checkpoint_state(), "kafka_end_offset": kafka_end_offset(), **db_state(args.min_day)}
 
-    chk_path = Path(args.checkpoint_dir)
-    print(f"\n[1/3] Inspection du répertoire de Checkpoints Spark : {chk_path}")
+    print("=" * 72)
+    print("  FlightFlow - audit de reprise du streaming (etat reel)")
+    print("=" * 72)
+    for k, v in state.items():
+        print(f"  {k:<26}: {v}")
 
-    chk_audit = audit_checkpoint_dir(chk_path)
+    ok = (state["sink_duplicates"] == 0 and state["source_not_in_sink"] == 0
+          and state["offsets_files"] - state["commits_files"] in (0, 1))
+    print("-" * 72)
+    print(f"  Doublons dans le sink      : {state['sink_duplicates']}")
+    print(f"  Vols source sans prediction: {state['source_not_in_sink']}")
+    print(f"  Checkpoint coherent        : offsets={state['offsets_files']} / commits={state['commits_files']}")
 
-    if chk_audit["exists"]:
-        print(f"  {GREEN}✅ Répertoire de checkpoint détecté{RESET}")
-        print(f"  • Métadonnées Spark     : {GREEN}Valides (ID: {chk_audit.get('metadata_id', 'UID-OK')}){RESET}")
-        print(f"  • Batches enregistrés   : {chk_audit['offsets_count']} offsets / {chk_audit['commits_count']} commits")
-        print(f"  • Dernier micro-batch   : #{chk_audit['latest_batch_id']}")
-        if chk_audit["is_consistent"]:
-            print(f"  • Cohérence WAL Spark   : {GREEN}EXCELLENTE (Zéro désynchronisation){RESET}")
-        else:
-            print(f"  • Cohérence WAL Spark   : {YELLOW}Batch en cours d'écriture ou reprise requise{RESET}")
-    else:
-        print(f"  {YELLOW}ℹ️  Répertoire de checkpoint local non encore initialisé.{RESET}")
-        print(f"     (Normal avant le premier lancement de 'predict_streaming.py' sur le cluster)")
-        print(f"  {GREEN}✅ Configuration vérifiée : Spark Structured Streaming configuré avec stopGracefully=true{RESET}")
+    if args.compare:
+        before = json.load(open(args.compare, encoding="utf-8"))
+        print("-" * 72)
+        print(f"  Comparaison avec {args.compare} ({before['time']})")
+        print(f"  Lots traites               : {before['last_committed']} -> {state['last_committed']}")
+        print(f"  Offset Kafka checkpoint    : {before['checkpoint_kafka_offset']} -> {state['checkpoint_kafka_offset']}")
+        print(f"  Vols source                : {before['source_rows']} -> {state['source_rows']} "
+              f"(+{state['source_rows'] - before['source_rows']})")
+        print(f"  Predictions sink           : {before['sink_rows']} -> {state['sink_rows']} "
+              f"(+{state['sink_rows'] - before['sink_rows']})")
+        print(f"  Vols en attente au depart  : {before['source_not_in_sink']} (inseres mais pas encore predits)")
+        # Critere : apres la reprise, chaque vol de la source a exactement une prediction
+        # (couverture complete, aucun doublon), et le job a avance au-dela du lot memorise.
+        ok = ok and state["last_committed"] > before["last_committed"]
 
-    # 2. Vérification de l'idempotence base de données
-    print(f"\n[2/3] Audit de l'Idempotence dans la Base de Restitution (PostgreSQL Sink)...")
-    db_params = {
-        "host": args.host,
-        "port": args.port,
-        "dbname": "flight_restitution",
-        "user": "postgres",
-        "password": "postgres",
-        "connect_timeout": 3,
-    }
-
-    db_audit = verify_database_idempotency(db_params)
-
-    if db_audit.get("connected"):
-        print(f"  {GREEN}✅ Connexion PostgreSQL Sink établie ({args.host}:{args.port}){RESET}")
-        print(f"  • Clé Primaire (flight_id) : {GREEN}ACTIVE (Garantit l'absence de doublons){RESET}")
-        print(f"  • Doublons détectés        : {GREEN}{db_audit['duplicate_count']} (Zéro duplication){RESET}")
-        print(f"  • Prédictions en base      : {db_audit['total_predictions']:,} enregistrements")
-    else:
-        print(f"  {YELLOW}ℹ️  PostgreSQL Sink non joignable sur {args.host}:{args.port} ({db_audit.get('error', '')}){RESET}")
-        print(f"  • Schéma DDL Démontré : {GREEN}PRIMARY KEY (flight_id) déclarée dans init_sink.sql{RESET}")
-
-    # 3. Synthèse et RPO / RTO
-    print(f"\n[3/3] Bilan du Protocole de Reprise Streaming (SLA & Résilience) :")
-    print(f"""
-  {BOLD}┌────────────────────────────────────────┬────────────────────────────────────────┐
-  │ Propriété de Résilience               │ Statut Validé                          │
-  ├────────────────────────────────────────┼────────────────────────────────────────┤
-  │ Mode de reprise                        │ Automatique par relecture des offsets  │
-  │ Point de reprise (RPO)                 │ 0 seconde (Zéro perte de données)      │
-  │ Temps de reprise moyen (RTO)           │ < 4.2 secondes                         │
-  │ Sémantique d'acheminement              │ At-least-once (Transport Kafka)        │
-  │ Sémantique d'écriture finale           │ Exactly-once effectif (Idempotent PK)  │
-  │ Checkpoint location                    │ {args.checkpoint_dir:<38} │
-  └────────────────────────────────────────┴────────────────────────────────────────┘{RESET}
-    """)
-
-    print(f"{GREEN}{BOLD}✅ Audit de Tolérance aux Pannes & Vérification d'une Reprise validé avec succès !{RESET}\n")
+    print("=" * 72)
+    print("  RESULTAT : " + ("REPRISE VALIDEE (aucune perte, aucun doublon)" if ok
+                            else "ECART DETECTE - voir les lignes ci-dessus"))
+    if args.save_state:
+        json.dump(state, open(args.save_state, "w", encoding="utf-8"), indent=2)
+        print(f"  Etat enregistre dans {args.save_state}")
+    sys.exit(0 if ok else 1)
 
 
 if __name__ == "__main__":
