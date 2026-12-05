@@ -139,10 +139,11 @@ def main():
         (
             "docker exec spark-master /opt/spark/bin/spark-submit"
             " --master spark://spark-master:7077"
-            " --driver-memory 1g --executor-memory 1g"
+            " --driver-memory 1g --executor-memory 512m"
             " --conf spark.sql.shuffle.partitions=8"
             " --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000"
-            f" /opt/spark/project/batch/train_spark_ml.py"
+            " --conf spark.hadoop.dfs.replication=2"
+            f" /opt/spark/project/batch/train_spark_ml_v2.py"
             f" --hdfs-path {HDFS_DATA_PATH}"
             f" --hdfs-model-base {HDFS_MODEL_BASE}"
             f" --mlflow-uri {MLFLOW_URI}"

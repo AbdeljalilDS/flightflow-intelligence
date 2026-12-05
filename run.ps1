@@ -19,7 +19,7 @@ function Show-Help {
     Write-Host "  .\run.ps1 week2-ingest        Archive data into HDFS in Snappy Parquet format"
     Write-Host "  .\run.ps1 week2-analytics     Run Spark SQL batch analytics and save KPIs to Sink"
     Write-Host "  .\run.ps1 week2-verify-hdfs   Audit HDFS Parquet storage and replication factor = 2"
-    Write-Host "  .\run.ps1 week2-demo          Run full intermediate milestone end-to-end demo"
+    Write-Host "  .\run.ps1 week2-demo          Run the batch chain demo (HDFS + Spark SQL)"
     Write-Host "  --- SEMAINE 3 ---" -ForegroundColor Yellow
     Write-Host "  .\run.ps1 week3-eda           Run EDA + ML Benchmark + SHAP XAI analysis (Python)"
     Write-Host "  .\run.ps1 week3-train         Spark ML LR+RF+GBT + CrossValidator + MLflow [NOTE FINALE]"
@@ -31,8 +31,8 @@ function Show-Help {
     Write-Host "  .\run.ps1 week4-dashboard     Start Streamlit Flight Control Tower Dashboard"
     Write-Host "  .\run.ps1 week4-fault-tolerance Run streaming fault-tolerance & recovery audit"
     Write-Host "  .\run.ps1 week4-demo          Run full Week 4 end-to-end milestone demo (Producer -> Dashboard)"
-    Write-Host "  .\run.ps1 week4-test          Run Week 4 unit tests (Dashboard, Streaming & Fault-Tolerance)"
-    Write-Host "  .\\run.ps1 clean               Teardown containers and wipe volumes"
+    Write-Host "  .\run.ps1 week3-test          Run the whole test suite (99 tests, in the containers)"
+    Write-Host "  .\run.ps1 clean               Teardown containers and wipe volumes"
 }
 
 switch ($Command.ToLower()) {
@@ -142,28 +142,29 @@ switch ($Command.ToLower()) {
             --cv-folds 3
     }
     "week3-train-fast" {
-        # 3 modèles MLlib sans CrossValidator (demo uniquement)
-        Write-Host "Spark ML Training (mode DEMO - 3 modeles MLlib, sans CrossValidator)" -ForegroundColor Yellow
-        Write-Host "ATTENTION : utiliser week3-train pour la notation finale." -ForegroundColor Red
+        # Meme script v2 (LR + RF + GBT) sans CrossValidator : demo rapide, compatible streaming
+        Write-Host "Spark ML v2 sans CrossValidator (demo rapide)" -ForegroundColor Yellow
         docker exec spark-master /opt/spark/bin/spark-submit `
             --master spark://spark-master:7077 `
             --driver-memory 1g `
             --executor-memory 512m `
-            --conf spark.sql.shuffle.partitions=4 `
+            --conf spark.sql.shuffle.partitions=8 `
             --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
-            /opt/spark/project/batch/train_spark_ml.py `
+            --conf spark.hadoop.dfs.replication=2 `
+            /opt/spark/project/batch/train_spark_ml_v2.py `
             --hdfs-path hdfs://hdfs-namenode:9000/data/raw/flights `
             --hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow `
             --mlflow-uri http://mlflow-server:5000 `
             --skip-cv
     }
     "week3-stream" {
-        Write-Host "Starting Spark Structured Streaming Inference (Kafka -> Postgres)..." -ForegroundColor Green
+        Write-Host "Starting Spark Structured Streaming Inference (Kafka CDC -> Postgres Sink)..." -ForegroundColor Green
         docker exec spark-master /opt/spark/bin/spark-submit `
             --master spark://spark-master:7077 `
-            --driver-memory 512m `
+            --driver-memory 1g `
             --executor-memory 512m `
-            --conf spark.sql.shuffle.partitions=2 `
+            --conf spark.sql.shuffle.partitions=4 `
+            --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 `
             --conf spark.cores.max=2 --conf spark.executor.cores=2 `
             --conf spark.hadoop.dfs.replication=2 `
             --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.7.3 `
@@ -177,16 +178,20 @@ switch ($Command.ToLower()) {
         python batch/demo_week3.py
     }
     "week3-test-unit" {
-        Write-Host "=== Tests unitaires purs (aucun cluster requis) ===" -ForegroundColor Cyan
-        python -m pytest tests/ -v --tb=short -m "unit" --no-header
+        Write-Host "=== Tests EDA + dashboard (conteneur flightflow-dashboard) ===" -ForegroundColor Cyan
+        docker exec flightflow-dashboard pip install -q pytest matplotlib seaborn scikit-learn scipy
+        docker cp tests flightflow-dashboard:/tmp/tests
+        docker cp batch flightflow-dashboard:/tmp/batch
+        docker cp pytest.ini flightflow-dashboard:/tmp/pytest.ini
+        docker exec -w /tmp flightflow-dashboard sh -c 'PYTHONPATH=/app:/app/dashboard:/tmp/batch python -m pytest tests/test_eda.py tests/test_dashboard.py -q -p no:cacheprovider'
     }
     "week3-test-spark" {
-        Write-Host "=== Tous les tests + integration Spark (local[2]) ===" -ForegroundColor Cyan
-        python -m pytest tests/ -v --tb=short --no-header
+        Write-Host "=== Tests Spark (conteneur spark-master) ===" -ForegroundColor Cyan
+        docker exec -w /opt/spark/project spark-master sh -c 'export PYTHONPATH=/opt/spark/python:$(ls /opt/spark/python/lib/py4j-*.zip); export SPARK_HOME=/opt/spark; python3 -m pytest tests -q -p no:cacheprovider --ignore=tests/test_dashboard.py --ignore=tests/test_eda.py'
     }
     "week3-test" {
-        Write-Host "=== Tous les tests + integration Spark (local[2]) ===" -ForegroundColor Cyan
-        python -m pytest tests/ -v --tb=short --no-header
+        & $PSCommandPath week3-test-spark
+        & $PSCommandPath week3-test-unit
     }
     # ==========================================================================
     # SEMAINE 4 — Structured Streaming + Restitution + Dashboard Streamlit
@@ -220,8 +225,7 @@ switch ($Command.ToLower()) {
         python batch/demo_week4.py
     }
     "week4-test" {
-        Write-Host "=== Tests unitaires Semaine 4 (Dashboard & Streaming) ===" -ForegroundColor Cyan
-        python -m pytest tests/test_dashboard.py tests/test_streaming.py -v --tb=short
+        & $PSCommandPath week3-test
     }
     "clean" {
         Write-Host "Cleaning up containers and volumes..." -ForegroundColor Red

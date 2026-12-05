@@ -1,5 +1,5 @@
-﻿# ==============================================================================
-# FlightFlow Intelligence â€” Automation Makefile
+# ==============================================================================
+# FlightFlow Intelligence — Automation Makefile
 # ==============================================================================
 
 .PHONY: help up down status logs clean data register-cdc simulate verify-stream health \
@@ -9,7 +9,7 @@
         week4-stream week4-dashboard week4-fault-tolerance week4-demo week4-test
 
 help:
-	@echo "FlightFlow Intelligence â€” Available Commands:"
+	@echo "FlightFlow Intelligence — Available Commands:"
 	@echo "  make up                 Start the entire 12-container cluster in background"
 	@echo "  make down               Stop and teardown containers"
 	@echo "  make status             Show running container status"
@@ -22,15 +22,16 @@ help:
 	@echo "  make week2-ingest       Ingest CSV/Kafka into HDFS in Snappy Parquet format"
 	@echo "  make week2-analytics    Run Spark SQL batch analytics and save KPIs to Postgres"
 	@echo "  make week2-verify-hdfs  Audit HDFS Parquet storage and replication factor = 2"
-	@echo "  make week2-demo         Run full intermediate milestone end-to-end demo"
+	@echo "  make week2-demo         Run the batch chain demo (HDFS + Spark SQL)"
 	@echo "  --- SEMAINE 3 ---"
 	@echo "  make week3-eda          Run full EDA + ML Benchmark + SHAP XAI analysis"
 	@echo "  make week3-train        Train Spark ML (LR+RF+GBT) + CrossValidator + MLflow [NOTE FINALE]"
 	@echo "  make week3-train-fast   Train Spark ML sans CrossValidator (demo rapide)"
 	@echo "  make week3-stream       Start Spark Structured Streaming: Kafka -> Postgres"
 	@echo "  make week3-demo         Run full Week 3 end-to-end milestone demo"
-	@echo "  make week3-test-unit    Run pure unit tests (no Spark cluster required)"
-	@echo "  make week3-test-spark   Run all tests including Spark integration tests (local[2])"
+	@echo "  make week3-test-unit    Run EDA + dashboard tests (dashboard container)"
+	@echo "  make week3-test-spark   Run Spark tests (spark-master container)"
+	@echo "  make week3-test        Run the whole test suite (99 tests)"
 	@echo "  --- SEMAINE 4 ---"
 	@echo "  make week4-stream       Start Spark Structured Streaming: Kafka -> Postgres Sink"
 	@echo "  make week4-dashboard    Start Streamlit airport control tower dashboard"
@@ -89,7 +90,7 @@ week2-demo:
 	python batch/demo_week2.py
 
 # ==============================================================================
-# SEMAINE 3 â€” ML Pipeline + XAI + Streaming
+# SEMAINE 3 — ML Pipeline + XAI + Streaming
 # ==============================================================================
 
 week3-eda:
@@ -100,8 +101,7 @@ week3-eda:
 		--sample-size 100000 \
 		--shap-samples 2000
 
-# EntraÃ®nement COMPLET : 5 modÃ¨les + CrossValidator + MLflow + HDFS (NOTE FINALE)
-# XGBoost (xgboost4j-spark) + LightGBM (SynapseML) chargÃ©s dynamiquement
+# Entraînement COMPLET : LR + RF + GBT, découpage chronologique, tuning CrossValidator, MLflow + HDFS
 week3-train:
 	@echo "Spark ML v2 : LR + RF + GBT, split temporel, tuning CrossValidator, MLflow [NOTE FINALE]"
 	docker exec spark-master /opt/spark/bin/spark-submit \
@@ -117,16 +117,17 @@ week3-train:
 		--mlflow-uri http://mlflow-server:5000 \
 		--cv-folds 3
 
-# EntraÃ®nement RAPIDE sans CrossValidator, sans XGB/LGB (dÃ©mo 3 modÃ¨les MLlib)
+# Entraînement RAPIDE : même script v2 (LR + RF + GBT), sans CrossValidator
 week3-train-fast:
-	@echo "Spark ML Training (mode DEMO â€” 3 modÃ¨les MLlib, sans CrossValidator) ..."
+	@echo "Spark ML v2 sans CrossValidator (demo rapide)"
 	docker exec spark-master /opt/spark/bin/spark-submit \
 		--master spark://spark-master:7077 \
 		--driver-memory 1g \
-		--executor-memory 1g \
-		--conf spark.sql.shuffle.partitions=4 \
+		--executor-memory 512m \
+		--conf spark.sql.shuffle.partitions=8 \
 		--conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 \
-		/opt/spark/project/batch/train_spark_ml.py \
+		--conf spark.hadoop.dfs.replication=2 \
+		/opt/spark/project/batch/train_spark_ml_v2.py \
 		--hdfs-path hdfs://hdfs-namenode:9000/data/raw/flights \
 		--hdfs-model-base hdfs://hdfs-namenode:9000/models/flightflow \
 		--mlflow-uri http://mlflow-server:5000 \
@@ -136,36 +137,40 @@ week3-stream:
 	@echo "Starting Spark Structured Streaming inference (Kafka -> Postgres)..."
 	docker exec spark-master /opt/spark/bin/spark-submit \
 		--master spark://spark-master:7077 \
-		--driver-memory 512m \
+		--driver-memory 1g \
 		--executor-memory 512m \
-		--conf spark.sql.shuffle.partitions=2 \
+		--conf spark.sql.shuffle.partitions=4 \
+		--conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode:9000 \
 		--conf spark.cores.max=2 --conf spark.executor.cores=2 \
 		--conf spark.hadoop.dfs.replication=2 \
 		--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.7.3 \
 		/opt/spark/project/streaming/predict_streaming.py \
 		--mlflow-uri http://mlflow-server:5000 \
-		--kafka-brokers kafka:9092 \
-		--kafka-topic flights.public.departures
+		--kafka-servers kafka:29092 \
+		--topic flight_cdc.public.flight_departures
 
 week3-demo:
 	@echo "Running FlightFlow Intelligence Week 3 Milestone Demo..."
 	python batch/demo_week3.py
 
-# Tests unitaires (sans cluster Spark â€” environnement local)
-week3-test-unit:
-	@echo "=== Running pure unit tests (no Spark cluster required) ==="
-	python -m pytest tests/ -v --tb=short -m "unit" --no-header
-
-# Tests d'intÃ©gration Spark (SparkSession local[2] â€” aucun cluster requis)
+# Tests : partie Spark dans spark-master, partie EDA / dashboard dans le conteneur du dashboard
+SPARK_TEST_ENV = export PYTHONPATH=/opt/spark/python:$$(ls /opt/spark/python/lib/py4j-*.zip); export SPARK_HOME=/opt/spark
 week3-test-spark:
-	@echo "=== Running all tests including Spark integration (local[2]) ==="
-	python -m pytest tests/ -v --tb=short --no-header
+	@echo "=== Tests Spark (conteneur spark-master) ==="
+	docker exec -w /opt/spark/project spark-master sh -c '$(SPARK_TEST_ENV); python3 -m pytest tests -q -p no:cacheprovider --ignore=tests/test_dashboard.py --ignore=tests/test_eda.py'
 
-# Alias pratique
-week3-test: week3-test-spark
+week3-test-unit:
+	@echo "=== Tests EDA + dashboard (conteneur flightflow-dashboard) ==="
+	docker exec flightflow-dashboard pip install -q pytest matplotlib seaborn scikit-learn scipy
+	docker cp tests flightflow-dashboard:/tmp/tests
+	docker cp batch flightflow-dashboard:/tmp/batch
+	docker cp pytest.ini flightflow-dashboard:/tmp/pytest.ini
+	docker exec -w /tmp flightflow-dashboard sh -c 'PYTHONPATH=/app:/app/dashboard:/tmp/batch python -m pytest tests/test_eda.py tests/test_dashboard.py -q -p no:cacheprovider'
+
+week3-test: week3-test-spark week3-test-unit
 
 # ==============================================================================
-# SEMAINE 4 â€” Structured Streaming + Restitution + Dashboard Streamlit
+# SEMAINE 4 — Structured Streaming + Restitution + Dashboard Streamlit
 # ==============================================================================
 
 week4-stream:
@@ -190,15 +195,13 @@ week4-dashboard:
 
 week4-fault-tolerance:
 	@echo "Running Streaming Fault-Tolerance and Checkpoint Recovery Audit..."
-	python streaming/verify_fault_tolerance.py
+	python streaming/verify_fault_tolerance.py --min-day 25
 
 week4-demo:
 	@echo "Running FlightFlow Intelligence Week 4 End-to-End Milestone Demo..."
 	python batch/demo_week4.py
 
-week4-test:
-	@echo "=== Running Week 4 unit tests (Dashboard, Streaming & Fault-Tolerance) ==="
-	python -m pytest tests/test_dashboard.py tests/test_streaming.py -v --tb=short
+week4-test: week3-test
 
 clean:
 	docker compose down -v

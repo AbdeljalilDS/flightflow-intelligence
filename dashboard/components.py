@@ -596,7 +596,7 @@ def plot_feature_waterfall(flight_row: dict) -> go.Figure:
     des features dans la probabilité finale de retard.
     """
     # 1. Base rate
-    base = 19.5
+    base = 20.9  # taux de retard historique (BTS janvier 2022)
 
     # 2. Contributions estimées
     airline = str(flight_row.get("airline", "AA"))

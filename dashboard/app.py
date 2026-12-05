@@ -171,7 +171,7 @@ with c2:
         <div class="metric-card">
             <div class="metric-label">Taux de Retard Prédit</div>
             <div class="metric-value" style="color: {color};">{rate:.1f}%</div>
-            <div class="metric-sub" style="color: #94a3b8;">Moyenne BTS nat. : ~19.5%</div>
+            <div class="metric-sub" style="color: #94a3b8;">Historique BTS janv. 2022 : 20,9 %</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -458,7 +458,7 @@ with tab_sim:
             base_rate -= 0.05  # Premier vol du matin
 
         sim_prob = min(0.95, max(0.05, base_rate + (sim_distance / 12000.0)))
-        sim_level = "HIGH" if sim_prob >= 0.65 else ("MEDIUM" if sim_prob >= 0.40 else "LOW")
+        sim_level = "HIGH" if sim_prob >= 0.70 else ("MEDIUM" if sim_prob >= 0.35 else "LOW")  # seuils du modele en production
 
         sim_flight_row = {
             "airline": sim_airline,
