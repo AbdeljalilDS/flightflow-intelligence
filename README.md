@@ -38,9 +38,9 @@ Extrait réel du fichier **BTS Airline On-Time Performance**, janvier 2022 : **1
 | Streaming | 5 000 vols rejoués (jours 25-26) puis 300 vols de mesure : 5 300 prédictions, 0 doublon, 0 perte |
 | Latence source → base | médiane 11,7 s, p95 23,7 s (déclenchement toutes les 15 s) |
 | Reprise après arrêt | job relancé sur le même checkpoint : aucun vol perdu, aucun doublon |
-| Tests | 99 tests pytest réussis |
+| Tests | 106 tests pytest (99 du rapport S3-5 + 7 tests de l'EDA Spark) |
 
-Le détail, les captures et la lecture critique sont dans [docs/Rapport_Semaines3-5_FlightFlow.docx](docs/Rapport_Semaines3-5_FlightFlow.docx) ; les métriques brutes dans [docs/ml_results_v2.json](docs/ml_results_v2.json).
+Le rapport final (cas métier, données et analyse exploratoire, architecture, ML, streaming, contributions) est [docs/Rapport_Final_FlightFlow.pdf](docs/Rapport_Final_FlightFlow.pdf) ([version Word](docs/Rapport_Final_FlightFlow.docx)) ; les agrégats de l'analyse exploratoire sont dans [docs/eda/eda_stats.json](docs/eda/eda_stats.json) ; les métriques brutes dans [docs/ml_results_v2.json](docs/ml_results_v2.json).
 
 ---
 
@@ -91,7 +91,9 @@ flightflow-intelligence/
 │   ├── ingest_to_hdfs.py       # CSV / Kafka → HDFS Parquet
 │   ├── verify_hdfs_parquet.py  # audit HDFS (fsck, réplication)
 │   ├── spark_sql_analytics.py  # KPI Spark SQL → public.batch_kpis
-│   ├── eda_ml_analysis.py      # analyse exploratoire et banc d'essai (pandas / scikit-learn)
+│   ├── eda_spark.py            # analyse exploratoire Spark SQL (qualité, distributions, facteurs de retard)
+│   ├── eda_figures.py          # figures EDA du rapport à partir des agrégats Spark
+│   ├── eda_ml_analysis.py      # banc d'essai complémentaire (pandas / scikit-learn, SHAP)
 │   ├── train_spark_ml_v2.py    # entraînement final Spark ML + MLflow + HDFS
 │   ├── train_spark_ml.py       # ancienne version (5 modèles), conservée pour référence
 │   └── demo_week2.py, demo_week3.py, demo_week4.py   # démonstrations enchaînées
@@ -99,9 +101,9 @@ flightflow-intelligence/
 │   ├── predict_streaming.py    # inférence Kafka → PostgreSQL
 │   └── verify_fault_tolerance.py  # audit de reprise (checkpoint, offsets, source vs sink)
 ├── dashboard/                  # application Streamlit (conteneur flightflow-dashboard)
-├── tests/                      # 99 tests pytest
+├── tests/                      # 106 tests pytest
 ├── notebooks/                  # notebook d'exploration
-└── docs/                       # rapports (Word), captures, résultats ML, figures EDA
+└── docs/                       # rapport final (Word + PDF), rapports hebdomadaires, agrégats et figures EDA, résultats ML
 ```
 
 ---
@@ -136,6 +138,8 @@ docker compose ps        # tous les conteneurs Up / healthy
 .\run.ps1 week2-ingest        # CSV → HDFS Parquet Snappy
 .\run.ps1 week2-verify-hdfs   # fsck, réplication 2
 .\run.ps1 week2-analytics     # 28 KPI dans public.batch_kpis
+.\run.ps1 week3-eda-spark     # analyse exploratoire Spark SQL → docs/eda/eda_stats.json
+.\run.ps1 week3-eda-figures   # figures EDA (pip install matplotlib) → docs/figures/eda_spark_*.png
 ```
 
 ### 5. Entraînement et versionnement du modèle
@@ -158,7 +162,7 @@ Le tableau de bord tourne dans le conteneur `flightflow-dashboard` : [http://loc
 ### 7. Vérifier la reprise et lancer les tests
 ```powershell
 .\run.ps1 week4-fault-tolerance   # checkpoint, offsets Kafka, aucun vol perdu ni doublon
-.\run.ps1 week3-test              # 99 tests, exécutés dans les conteneurs
+.\run.ps1 week3-test              # 106 tests, exécutés dans les conteneurs
 ```
 Pour un test de reprise complet : `python streaming/verify_fault_tolerance.py --save-state before.json`, arrêter le job, laisser le simulateur insérer des vols, relancer `week4-stream`, puis `python streaming/verify_fault_tolerance.py --compare before.json --min-day 25`.
 

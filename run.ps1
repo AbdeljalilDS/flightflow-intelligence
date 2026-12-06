@@ -21,6 +21,8 @@ function Show-Help {
     Write-Host "  .\run.ps1 week2-verify-hdfs   Audit HDFS Parquet storage and replication factor = 2"
     Write-Host "  .\run.ps1 week2-demo          Run the batch chain demo (HDFS + Spark SQL)"
     Write-Host "  --- SEMAINE 3 ---" -ForegroundColor Yellow
+    Write-Host "  .\run.ps1 week3-eda-spark     EDA Spark SQL sur l'historique HDFS -> docs/eda/eda_stats.json"
+    Write-Host "  .\run.ps1 week3-eda-figures   Figures EDA du rapport (docs/figures/eda_spark_*.png)"
     Write-Host "  .\run.ps1 week3-eda           Run EDA + ML Benchmark + SHAP XAI analysis (Python)"
     Write-Host "  .\run.ps1 week3-train         Spark ML LR+RF+GBT + CrossValidator + MLflow [NOTE FINALE]"
     Write-Host "  .\run.ps1 week3-train-fast    Spark ML sans CrossValidator (demo rapide)"
@@ -101,6 +103,18 @@ switch ($Command.ToLower()) {
     # SEMAINE 3 — ML Pipeline + XAI + Streaming
     # ==========================================================================
 
+    "week3-eda-spark" {
+        Write-Host "EDA Spark SQL sur l'historique HDFS..." -ForegroundColor Cyan
+        docker exec spark-master /opt/spark/bin/spark-submit `
+            --master spark://spark-master:7077 `
+            --driver-memory 512m --executor-memory 512m `
+            /opt/spark/project/batch/eda_spark.py `
+            --output /opt/spark/project/docs/eda/eda_stats.json
+    }
+    "week3-eda-figures" {
+        Write-Host "Figures EDA du rapport (matplotlib)..." -ForegroundColor Cyan
+        python batch/eda_figures.py --stats docs/eda/eda_stats.json --out docs/figures
+    }
     "week3-eda" {
         Write-Host "Running EDA + ML Benchmark + SHAP XAI Analysis..." -ForegroundColor Cyan
         python batch/eda_ml_analysis.py `

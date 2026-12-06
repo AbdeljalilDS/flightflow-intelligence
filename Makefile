@@ -4,7 +4,7 @@
 
 .PHONY: help up down status logs clean data register-cdc simulate verify-stream health \
         week2-ingest week2-analytics week2-verify-hdfs week2-demo \
-        week3-eda week3-train week3-train-fast week3-stream week3-demo \
+        week3-eda-spark week3-eda-figures week3-eda week3-train week3-train-fast week3-stream week3-demo \
         week3-test week3-test-spark week3-test-unit \
         week4-stream week4-dashboard week4-fault-tolerance week4-demo week4-test
 
@@ -24,6 +24,8 @@ help:
 	@echo "  make week2-verify-hdfs  Audit HDFS Parquet storage and replication factor = 2"
 	@echo "  make week2-demo         Run the batch chain demo (HDFS + Spark SQL)"
 	@echo "  --- SEMAINE 3 ---"
+	@echo "  make week3-eda-spark    EDA Spark SQL sur l'historique HDFS -> docs/eda/eda_stats.json"
+	@echo "  make week3-eda-figures  Figures EDA du rapport (docs/figures/eda_spark_*.png)"
 	@echo "  make week3-eda          Run full EDA + ML Benchmark + SHAP XAI analysis"
 	@echo "  make week3-train        Train Spark ML (LR+RF+GBT) + CrossValidator + MLflow [NOTE FINALE]"
 	@echo "  make week3-train-fast   Train Spark ML sans CrossValidator (demo rapide)"
@@ -92,6 +94,18 @@ week2-demo:
 # ==============================================================================
 # SEMAINE 3 — ML Pipeline + XAI + Streaming
 # ==============================================================================
+
+# Analyse exploratoire Spark SQL sur le cluster (lit le Parquet HDFS)
+week3-eda-spark:
+	docker exec spark-master /opt/spark/bin/spark-submit \
+		--master spark://spark-master:7077 \
+		--driver-memory 512m --executor-memory 512m \
+		/opt/spark/project/batch/eda_spark.py \
+		--output /opt/spark/project/docs/eda/eda_stats.json
+
+# Figures EDA du rapport a partir des agregats Spark (matplotlib en local)
+week3-eda-figures:
+	python batch/eda_figures.py --stats docs/eda/eda_stats.json --out docs/figures
 
 week3-eda:
 	@echo "Running EDA + ML Benchmark + SHAP XAI analysis..."

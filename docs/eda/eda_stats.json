@@ -1,0 +1,1014 @@
+{
+  "generated_at": "2026-12-06T16:52:18+00:00",
+  "target_definition": "is_delayed = 1 si arrival_delay >= 15 min",
+  "pre_departure_features": [
+    "airline",
+    "origin_airport",
+    "destination_airport",
+    "month",
+    "day_of_week",
+    "scheduled_departure",
+    "distance",
+    "scheduled_time"
+  ],
+  "excluded_leakage_columns": [
+    "arrival_delay",
+    "is_delayed"
+  ],
+  "quality": {
+    "rows": 100000,
+    "distinct_flight_id": 100000,
+    "n_airlines": 3,
+    "n_origins": 260,
+    "n_destinations": 260,
+    "n_routes": 1828,
+    "first_date": "2022-01-01",
+    "last_date": "2022-01-31",
+    "bad_distance": 0,
+    "bad_scheduled_time": 0,
+    "bad_departure_hhmm": 0,
+    "bad_day_of_week": 0,
+    "target_inconsistent": 0,
+    "delay_over_3h": 1732,
+    "early_over_1h": 16,
+    "duplicate_flight_id": 0,
+    "columns": 14,
+    "schema": [
+      {
+        "name": "flight_id",
+        "type": "string"
+      },
+      {
+        "name": "year",
+        "type": "int"
+      },
+      {
+        "name": "month",
+        "type": "int"
+      },
+      {
+        "name": "day",
+        "type": "int"
+      },
+      {
+        "name": "day_of_week",
+        "type": "int"
+      },
+      {
+        "name": "airline",
+        "type": "string"
+      },
+      {
+        "name": "flight_number",
+        "type": "int"
+      },
+      {
+        "name": "origin_airport",
+        "type": "string"
+      },
+      {
+        "name": "destination_airport",
+        "type": "string"
+      },
+      {
+        "name": "scheduled_departure",
+        "type": "int"
+      },
+      {
+        "name": "distance",
+        "type": "double"
+      },
+      {
+        "name": "scheduled_time",
+        "type": "double"
+      },
+      {
+        "name": "arrival_delay",
+        "type": "double"
+      },
+      {
+        "name": "is_delayed",
+        "type": "int"
+      }
+    ],
+    "nulls": {
+      "flight_id": 0,
+      "year": 0,
+      "month": 0,
+      "day": 0,
+      "day_of_week": 0,
+      "airline": 0,
+      "flight_number": 0,
+      "origin_airport": 0,
+      "destination_airport": 0,
+      "scheduled_departure": 0,
+      "distance": 0,
+      "scheduled_time": 0,
+      "arrival_delay": 0,
+      "is_delayed": 0
+    }
+  },
+  "numeric_summary": [
+    {
+      "variable": "distance",
+      "min": 66.0,
+      "max": 4962.0,
+      "mean": 792.29,
+      "std": 604.009,
+      "p05": 157.0,
+      "p25": 372.0,
+      "median": 622.0,
+      "p75": 1009.0,
+      "p95": 2218.0
+    },
+    {
+      "variable": "scheduled_time",
+      "min": 42.0,
+      "max": 676.0,
+      "mean": 145.626,
+      "std": 72.929,
+      "p05": 67.0,
+      "p25": 93.0,
+      "median": 127.0,
+      "p75": 176.0,
+      "p95": 300.0
+    },
+    {
+      "variable": "scheduled_departure",
+      "min": 10,
+      "max": 2359,
+      "mean": 1316.941,
+      "std": 469.846,
+      "p05": 610,
+      "p25": 925,
+      "median": 1315,
+      "p75": 1719,
+      "p95": 2055
+    },
+    {
+      "variable": "arrival_delay",
+      "min": -73.0,
+      "max": 1716.0,
+      "mean": 6.953,
+      "std": 60.613,
+      "p05": -30.0,
+      "p25": -18.0,
+      "median": -8.0,
+      "p75": 9.0,
+      "p95": 94.0
+    }
+  ],
+  "target": [
+    {
+      "is_delayed": 0,
+      "flights": 79068,
+      "pct": 79.07
+    },
+    {
+      "is_delayed": 1,
+      "flights": 20932,
+      "pct": 20.93
+    }
+  ],
+  "arrival_delay_histogram": [
+    {
+      "bin_start": -60,
+      "flights": 48
+    },
+    {
+      "bin_start": -55,
+      "flights": 80
+    },
+    {
+      "bin_start": -50,
+      "flights": 216
+    },
+    {
+      "bin_start": -45,
+      "flights": 554
+    },
+    {
+      "bin_start": -40,
+      "flights": 1246
+    },
+    {
+      "bin_start": -35,
+      "flights": 2787
+    },
+    {
+      "bin_start": -30,
+      "flights": 5188
+    },
+    {
+      "bin_start": -25,
+      "flights": 8726
+    },
+    {
+      "bin_start": -20,
+      "flights": 11859
+    },
+    {
+      "bin_start": -15,
+      "flights": 12876
+    },
+    {
+      "bin_start": -10,
+      "flights": 11585
+    },
+    {
+      "bin_start": -5,
+      "flights": 9095
+    },
+    {
+      "bin_start": 0,
+      "flights": 6674
+    },
+    {
+      "bin_start": 5,
+      "flights": 4673
+    },
+    {
+      "bin_start": 10,
+      "flights": 3461
+    },
+    {
+      "bin_start": 15,
+      "flights": 2635
+    },
+    {
+      "bin_start": 20,
+      "flights": 2068
+    },
+    {
+      "bin_start": 25,
+      "flights": 1725
+    },
+    {
+      "bin_start": 30,
+      "flights": 1421
+    },
+    {
+      "bin_start": 35,
+      "flights": 1240
+    },
+    {
+      "bin_start": 40,
+      "flights": 1037
+    },
+    {
+      "bin_start": 45,
+      "flights": 977
+    },
+    {
+      "bin_start": 50,
+      "flights": 791
+    },
+    {
+      "bin_start": 55,
+      "flights": 715
+    },
+    {
+      "bin_start": 60,
+      "flights": 616
+    },
+    {
+      "bin_start": 65,
+      "flights": 583
+    },
+    {
+      "bin_start": 70,
+      "flights": 521
+    },
+    {
+      "bin_start": 75,
+      "flights": 455
+    },
+    {
+      "bin_start": 80,
+      "flights": 429
+    },
+    {
+      "bin_start": 85,
+      "flights": 378
+    },
+    {
+      "bin_start": 90,
+      "flights": 355
+    },
+    {
+      "bin_start": 95,
+      "flights": 360
+    },
+    {
+      "bin_start": 100,
+      "flights": 287
+    },
+    {
+      "bin_start": 105,
+      "flights": 274
+    },
+    {
+      "bin_start": 110,
+      "flights": 283
+    },
+    {
+      "bin_start": 115,
+      "flights": 239
+    },
+    {
+      "bin_start": 120,
+      "flights": 210
+    },
+    {
+      "bin_start": 125,
+      "flights": 207
+    },
+    {
+      "bin_start": 130,
+      "flights": 189
+    },
+    {
+      "bin_start": 135,
+      "flights": 160
+    },
+    {
+      "bin_start": 140,
+      "flights": 174
+    },
+    {
+      "bin_start": 145,
+      "flights": 153
+    },
+    {
+      "bin_start": 150,
+      "flights": 147
+    },
+    {
+      "bin_start": 155,
+      "flights": 149
+    },
+    {
+      "bin_start": 160,
+      "flights": 111
+    },
+    {
+      "bin_start": 165,
+      "flights": 109
+    },
+    {
+      "bin_start": 170,
+      "flights": 90
+    },
+    {
+      "bin_start": 175,
+      "flights": 92
+    },
+    {
+      "bin_start": 180,
+      "flights": 1752
+    }
+  ],
+  "by_day": [
+    {
+      "day": 1,
+      "flights": 2654,
+      "delay_rate_pct": 46.61,
+      "avg_arrival_delay": 40.79
+    },
+    {
+      "day": 2,
+      "flights": 3237,
+      "delay_rate_pct": 47.42,
+      "avg_arrival_delay": 35.12
+    },
+    {
+      "day": 3,
+      "flights": 3441,
+      "delay_rate_pct": 40.71,
+      "avg_arrival_delay": 28.09
+    },
+    {
+      "day": 4,
+      "flights": 3385,
+      "delay_rate_pct": 33.0,
+      "avg_arrival_delay": 19.52
+    },
+    {
+      "day": 5,
+      "flights": 3186,
+      "delay_rate_pct": 34.02,
+      "avg_arrival_delay": 18.9
+    },
+    {
+      "day": 6,
+      "flights": 3354,
+      "delay_rate_pct": 29.9,
+      "avg_arrival_delay": 22.67
+    },
+    {
+      "day": 7,
+      "flights": 3440,
+      "delay_rate_pct": 32.7,
+      "avg_arrival_delay": 20.66
+    },
+    {
+      "day": 8,
+      "flights": 3005,
+      "delay_rate_pct": 24.83,
+      "avg_arrival_delay": 12.23
+    },
+    {
+      "day": 9,
+      "flights": 3404,
+      "delay_rate_pct": 21.94,
+      "avg_arrival_delay": 7.42
+    },
+    {
+      "day": 10,
+      "flights": 3596,
+      "delay_rate_pct": 13.04,
+      "avg_arrival_delay": -0.92
+    },
+    {
+      "day": 11,
+      "flights": 3376,
+      "delay_rate_pct": 8.41,
+      "avg_arrival_delay": -8.0
+    },
+    {
+      "day": 12,
+      "flights": 3224,
+      "delay_rate_pct": 6.64,
+      "avg_arrival_delay": -10.41
+    },
+    {
+      "day": 13,
+      "flights": 2156,
+      "delay_rate_pct": 8.91,
+      "avg_arrival_delay": -6.67
+    },
+    {
+      "day": 14,
+      "flights": 2137,
+      "delay_rate_pct": 23.72,
+      "avg_arrival_delay": 9.84
+    },
+    {
+      "day": 15,
+      "flights": 1991,
+      "delay_rate_pct": 17.28,
+      "avg_arrival_delay": 5.74
+    },
+    {
+      "day": 16,
+      "flights": 3148,
+      "delay_rate_pct": 16.33,
+      "avg_arrival_delay": 1.88
+    },
+    {
+      "day": 17,
+      "flights": 3485,
+      "delay_rate_pct": 12.97,
+      "avg_arrival_delay": -3.0
+    },
+    {
+      "day": 18,
+      "flights": 3379,
+      "delay_rate_pct": 6.72,
+      "avg_arrival_delay": -9.15
+    },
+    {
+      "day": 19,
+      "flights": 3430,
+      "delay_rate_pct": 20.52,
+      "avg_arrival_delay": 2.61
+    },
+    {
+      "day": 20,
+      "flights": 3545,
+      "delay_rate_pct": 21.1,
+      "avg_arrival_delay": 10.53
+    },
+    {
+      "day": 21,
+      "flights": 3558,
+      "delay_rate_pct": 18.94,
+      "avg_arrival_delay": 4.38
+    },
+    {
+      "day": 22,
+      "flights": 3112,
+      "delay_rate_pct": 15.01,
+      "avg_arrival_delay": 0.36
+    },
+    {
+      "day": 23,
+      "flights": 3453,
+      "delay_rate_pct": 24.21,
+      "avg_arrival_delay": 9.32
+    },
+    {
+      "day": 24,
+      "flights": 3511,
+      "delay_rate_pct": 20.65,
+      "avg_arrival_delay": 9.1
+    },
+    {
+      "day": 25,
+      "flights": 3358,
+      "delay_rate_pct": 16.89,
+      "avg_arrival_delay": 1.71
+    },
+    {
+      "day": 26,
+      "flights": 3479,
+      "delay_rate_pct": 10.78,
+      "avg_arrival_delay": -4.62
+    },
+    {
+      "day": 27,
+      "flights": 3580,
+      "delay_rate_pct": 19.25,
+      "avg_arrival_delay": 3.82
+    },
+    {
+      "day": 28,
+      "flights": 3487,
+      "delay_rate_pct": 24.43,
+      "avg_arrival_delay": 9.37
+    },
+    {
+      "day": 29,
+      "flights": 2765,
+      "delay_rate_pct": 7.81,
+      "avg_arrival_delay": -8.04
+    },
+    {
+      "day": 30,
+      "flights": 3460,
+      "delay_rate_pct": 11.76,
+      "avg_arrival_delay": -3.14
+    },
+    {
+      "day": 31,
+      "flights": 3664,
+      "delay_rate_pct": 12.94,
+      "avg_arrival_delay": -2.04
+    }
+  ],
+  "by_day_of_week": [
+    {
+      "day_of_week": 1,
+      "flights": 17697,
+      "delay_rate_pct": 19.9,
+      "avg_arrival_delay": 6.07
+    },
+    {
+      "day_of_week": 2,
+      "flights": 13498,
+      "delay_rate_pct": 16.26,
+      "avg_arrival_delay": 1.03
+    },
+    {
+      "day_of_week": 3,
+      "flights": 13319,
+      "delay_rate_pct": 17.85,
+      "avg_arrival_delay": 1.47
+    },
+    {
+      "day_of_week": 4,
+      "flights": 12635,
+      "delay_rate_pct": 20.83,
+      "avg_arrival_delay": 8.92
+    },
+    {
+      "day_of_week": 5,
+      "flights": 12622,
+      "delay_rate_pct": 25.02,
+      "avg_arrival_delay": 11.12
+    },
+    {
+      "day_of_week": 6,
+      "flights": 13527,
+      "delay_rate_pct": 22.25,
+      "avg_arrival_delay": 10.0
+    },
+    {
+      "day_of_week": 7,
+      "flights": 16702,
+      "delay_rate_pct": 24.18,
+      "avg_arrival_delay": 9.95
+    }
+  ],
+  "by_dep_hour": [
+    {
+      "dep_hour": 0,
+      "flights": 73,
+      "delay_rate_pct": 17.81,
+      "avg_arrival_delay": -4.4
+    },
+    {
+      "dep_hour": 1,
+      "flights": 17,
+      "delay_rate_pct": 5.88,
+      "avg_arrival_delay": -11.94
+    },
+    {
+      "dep_hour": 2,
+      "flights": 52,
+      "delay_rate_pct": 32.69,
+      "avg_arrival_delay": 19.17
+    },
+    {
+      "dep_hour": 5,
+      "flights": 2008,
+      "delay_rate_pct": 15.29,
+      "avg_arrival_delay": 9.32
+    },
+    {
+      "dep_hour": 6,
+      "flights": 6420,
+      "delay_rate_pct": 14.07,
+      "avg_arrival_delay": 3.42
+    },
+    {
+      "dep_hour": 7,
+      "flights": 7104,
+      "delay_rate_pct": 17.44,
+      "avg_arrival_delay": 3.45
+    },
+    {
+      "dep_hour": 8,
+      "flights": 7047,
+      "delay_rate_pct": 19.46,
+      "avg_arrival_delay": 5.16
+    },
+    {
+      "dep_hour": 9,
+      "flights": 6320,
+      "delay_rate_pct": 19.46,
+      "avg_arrival_delay": 5.46
+    },
+    {
+      "dep_hour": 10,
+      "flights": 6803,
+      "delay_rate_pct": 20.7,
+      "avg_arrival_delay": 5.67
+    },
+    {
+      "dep_hour": 11,
+      "flights": 6562,
+      "delay_rate_pct": 22.45,
+      "avg_arrival_delay": 6.44
+    },
+    {
+      "dep_hour": 12,
+      "flights": 5732,
+      "delay_rate_pct": 20.92,
+      "avg_arrival_delay": 7.17
+    },
+    {
+      "dep_hour": 13,
+      "flights": 7044,
+      "delay_rate_pct": 20.94,
+      "avg_arrival_delay": 6.85
+    },
+    {
+      "dep_hour": 14,
+      "flights": 5840,
+      "delay_rate_pct": 20.72,
+      "avg_arrival_delay": 6.96
+    },
+    {
+      "dep_hour": 15,
+      "flights": 6092,
+      "delay_rate_pct": 24.87,
+      "avg_arrival_delay": 9.9
+    },
+    {
+      "dep_hour": 16,
+      "flights": 5836,
+      "delay_rate_pct": 22.86,
+      "avg_arrival_delay": 7.78
+    },
+    {
+      "dep_hour": 17,
+      "flights": 7131,
+      "delay_rate_pct": 25.28,
+      "avg_arrival_delay": 10.03
+    },
+    {
+      "dep_hour": 18,
+      "flights": 6030,
+      "delay_rate_pct": 22.32,
+      "avg_arrival_delay": 8.0
+    },
+    {
+      "dep_hour": 19,
+      "flights": 4880,
+      "delay_rate_pct": 23.4,
+      "avg_arrival_delay": 10.49
+    },
+    {
+      "dep_hour": 20,
+      "flights": 4217,
+      "delay_rate_pct": 22.12,
+      "avg_arrival_delay": 7.38
+    },
+    {
+      "dep_hour": 21,
+      "flights": 1922,
+      "delay_rate_pct": 22.84,
+      "avg_arrival_delay": 10.8
+    },
+    {
+      "dep_hour": 22,
+      "flights": 1895,
+      "delay_rate_pct": 18.79,
+      "avg_arrival_delay": 5.87
+    },
+    {
+      "dep_hour": 23,
+      "flights": 975,
+      "delay_rate_pct": 22.36,
+      "avg_arrival_delay": 8.6
+    }
+  ],
+  "by_airline": [
+    {
+      "airline": "OO",
+      "flights": 58651,
+      "delay_rate_pct": 20.57,
+      "avg_arrival_delay": 7.93
+    },
+    {
+      "airline": "UA",
+      "flights": 38655,
+      "delay_rate_pct": 21.65,
+      "avg_arrival_delay": 5.86
+    },
+    {
+      "airline": "YX",
+      "flights": 2694,
+      "delay_rate_pct": 18.49,
+      "avg_arrival_delay": 1.47
+    }
+  ],
+  "by_origin_top15": [
+    {
+      "origin_airport": "DEN",
+      "flights": 10165,
+      "delay_rate_pct": 29.39,
+      "avg_arrival_delay": 14.72
+    },
+    {
+      "origin_airport": "ORD",
+      "flights": 8106,
+      "delay_rate_pct": 23.01,
+      "avg_arrival_delay": 5.39
+    },
+    {
+      "origin_airport": "SFO",
+      "flights": 5822,
+      "delay_rate_pct": 16.27,
+      "avg_arrival_delay": 2.28
+    },
+    {
+      "origin_airport": "LAX",
+      "flights": 5569,
+      "delay_rate_pct": 16.65,
+      "avg_arrival_delay": 1.9
+    },
+    {
+      "origin_airport": "IAH",
+      "flights": 5283,
+      "delay_rate_pct": 18.06,
+      "avg_arrival_delay": 4.29
+    },
+    {
+      "origin_airport": "EWR",
+      "flights": 4289,
+      "delay_rate_pct": 30.19,
+      "avg_arrival_delay": 11.17
+    },
+    {
+      "origin_airport": "SLC",
+      "flights": 3385,
+      "delay_rate_pct": 13.8,
+      "avg_arrival_delay": 0.69
+    },
+    {
+      "origin_airport": "MSP",
+      "flights": 2952,
+      "delay_rate_pct": 28.08,
+      "avg_arrival_delay": 14.28
+    },
+    {
+      "origin_airport": "DTW",
+      "flights": 2348,
+      "delay_rate_pct": 33.43,
+      "avg_arrival_delay": 24.18
+    },
+    {
+      "origin_airport": "DFW",
+      "flights": 2192,
+      "delay_rate_pct": 17.15,
+      "avg_arrival_delay": 4.72
+    },
+    {
+      "origin_airport": "IAD",
+      "flights": 2141,
+      "delay_rate_pct": 23.91,
+      "avg_arrival_delay": 8.1
+    },
+    {
+      "origin_airport": "PHX",
+      "flights": 1985,
+      "delay_rate_pct": 11.59,
+      "avg_arrival_delay": -2.77
+    },
+    {
+      "origin_airport": "SEA",
+      "flights": 1937,
+      "delay_rate_pct": 16.11,
+      "avg_arrival_delay": 3.96
+    },
+    {
+      "origin_airport": "SAN",
+      "flights": 1370,
+      "delay_rate_pct": 13.36,
+      "avg_arrival_delay": -1.11
+    },
+    {
+      "origin_airport": "LAS",
+      "flights": 1028,
+      "delay_rate_pct": 12.65,
+      "avg_arrival_delay": -1.0
+    }
+  ],
+  "by_distance_bin": [
+    {
+      "distance_bin": "0-249",
+      "lower_bound": 66.0,
+      "flights": 12721,
+      "delay_rate_pct": 22.25,
+      "avg_arrival_delay": 10.12
+    },
+    {
+      "distance_bin": "250-499",
+      "lower_bound": 250.0,
+      "flights": 25957,
+      "delay_rate_pct": 19.56,
+      "avg_arrival_delay": 7.2
+    },
+    {
+      "distance_bin": "500-999",
+      "lower_bound": 500.0,
+      "flights": 35414,
+      "delay_rate_pct": 21.33,
+      "avg_arrival_delay": 7.28
+    },
+    {
+      "distance_bin": "1000-1499",
+      "lower_bound": 1005.0,
+      "flights": 13950,
+      "delay_rate_pct": 22.39,
+      "avg_arrival_delay": 6.53
+    },
+    {
+      "distance_bin": "1500-1999",
+      "lower_bound": 1504.0,
+      "flights": 6202,
+      "delay_rate_pct": 21.77,
+      "avg_arrival_delay": 4.97
+    },
+    {
+      "distance_bin": "2000+",
+      "lower_bound": 2007.0,
+      "flights": 5756,
+      "delay_rate_pct": 17.32,
+      "avg_arrival_delay": -0.02
+    }
+  ],
+  "by_scheduled_time_bin": [
+    {
+      "scheduled_time_bin": "<60",
+      "lower_bound": 42.0,
+      "flights": 1998,
+      "delay_rate_pct": 23.97,
+      "avg_arrival_delay": 13.69
+    },
+    {
+      "scheduled_time_bin": "60-119",
+      "lower_bound": 60.0,
+      "flights": 42790,
+      "delay_rate_pct": 20.16,
+      "avg_arrival_delay": 7.82
+    },
+    {
+      "scheduled_time_bin": "120-179",
+      "lower_bound": 120.0,
+      "flights": 31919,
+      "delay_rate_pct": 21.96,
+      "avg_arrival_delay": 7.59
+    },
+    {
+      "scheduled_time_bin": "180-239",
+      "lower_bound": 180.0,
+      "flights": 12272,
+      "delay_rate_pct": 22.15,
+      "avg_arrival_delay": 5.94
+    },
+    {
+      "scheduled_time_bin": "240+",
+      "lower_bound": 240.0,
+      "flights": 11021,
+      "delay_rate_pct": 19.02,
+      "avg_arrival_delay": 1.64
+    }
+  ],
+  "splits": [
+    {
+      "split": "train",
+      "first_day": 1,
+      "last_day": 20,
+      "flights": 62573,
+      "delay_rate_pct": 23.41
+    },
+    {
+      "split": "validation",
+      "first_day": 21,
+      "last_day": 24,
+      "flights": 13634,
+      "delay_rate_pct": 19.82
+    },
+    {
+      "split": "test",
+      "first_day": 25,
+      "last_day": 31,
+      "flights": 23793,
+      "delay_rate_pct": 15.05
+    }
+  ],
+  "correlations": {
+    "columns": [
+      "distance",
+      "scheduled_time",
+      "dep_hour",
+      "day_of_week",
+      "day",
+      "is_delayed"
+    ],
+    "matrix": [
+      [
+        1.0,
+        0.9794,
+        -0.0005,
+        -0.0072,
+        -0.0256,
+        -0.0042
+      ],
+      [
+        0.9794,
+        1.0,
+        -0.0278,
+        -0.0074,
+        -0.0244,
+        -0.0031
+      ],
+      [
+        -0.0005,
+        -0.0278,
+        1.0,
+        0.0087,
+        -0.0072,
+        0.0516
+      ],
+      [
+        -0.0072,
+        -0.0074,
+        0.0087,
+        1.0,
+        -0.0018,
+        0.0551
+      ],
+      [
+        -0.0256,
+        -0.0244,
+        -0.0072,
+        -0.0018,
+        1.0,
+        -0.1673
+      ],
+      [
+        -0.0042,
+        -0.0031,
+        0.0516,
+        0.0551,
+        -0.1673,
+        1.0
+      ]
+    ]
+  },
+  "source": "data/raw/flights_historical.csv"
+}
